@@ -1,0 +1,18 @@
+/* Le Saint Lait — fonctionnement hors ligne. Changer VERSION à chaque mise à jour. */
+const VERSION = 'saint-lait-1.0.0';
+const FILES = ['./', 'index.html', 'core.js', 'oms.js', 'bible.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
+self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION && k !== 'saint-lait-polices').map(k => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener('fetch', e => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET') return;
+  if (u.hostname === 'fonts.googleapis.com' || u.hostname === 'fonts.gstatic.com') {
+    e.respondWith(caches.open('saint-lait-polices').then(c => c.match(e.request).then(r => r || fetch(e.request).then(n => { c.put(e.request, n.clone()); return n; }).catch(() => new Response('', { status: 504 })))));
+    return;
+  }
+  if (u.origin !== self.location.origin) return;
+  e.respondWith(caches.open(VERSION).then(c => c.match(e.request, { ignoreSearch: true }).then(r => {
+    const net = fetch(e.request).then(n => { if (n.ok) c.put(e.request, n.clone()); return n; }).catch(() => r);
+    return r || net;
+  })));
+});

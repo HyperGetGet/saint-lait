@@ -1,0 +1,344 @@
+/* Le Saint Lait — moteur (calculs purs, sans affichage). Fonctionne dans le navigateur et dans Node (tests). */
+(function (g) {
+  'use strict';
+  const SL = {};
+  const pad = n => String(n).padStart(2, '0');
+  SL.ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  SL.hm = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
+  SL.parse = s => { const a = s.split('-').map(Number); return new Date(a[0], a[1] - 1, a[2]); };
+  SL.addDays = (s, n) => { const d = SL.parse(s); d.setDate(d.getDate() + n); return SL.ymd(d); };
+  SL.diffDays = (a, b) => Math.round((SL.parse(b) - SL.parse(a)) / 864e5);
+  SL.min = t => { const a = t.split(':').map(Number); return a[0] * 60 + a[1]; };
+  SL.mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  SL.sd = a => { if (a.length < 2) return 0; const m = SL.mean(a); return Math.sqrt(SL.mean(a.map(x => (x - m) * (x - m)))); };
+  SL.uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  SL.fmtL = ml => (ml / 1000).toFixed(2).replace('.', ',').replace(/0$/, '') + ' L';
+  SL.fmtH = t => { const a = t.split(':'); return Number(a[0]) + ' h' + (a[1] === '00' ? '' : ' ' + a[1]); };
+
+  SL.PRISES = ['08:00', '10:00', '12:00', '13:30', '15:30', '17:00', '19:00', '21:00'];
+  SL.LEVELS = [
+    { n: 'Novice du lait', p: 0 }, { n: 'Enfant de chœur', p: 1000 }, { n: 'Apprentie laitière', p: 2500 }, { n: 'Sœur de lait', p: 5000 },
+    { n: 'Diaconesse du biberon', p: 9000 }, { n: 'Gardienne de la source', p: 14000 }, { n: 'Mère supérieure', p: 20000 },
+    { n: 'Abbesse de la Voie lactée', p: 27000 }, { n: 'Bienheureuse', p: 35000 }, { n: 'Sainte', p: 45000 },
+    { n: 'Archange du lait', p: 58000 }, { n: 'Papesse du Lait', p: 75000 }
+  ];
+
+  SL.defaults = today => ({
+    v: 1, start: today, etape: 1, pumps: [], feeds: [], water: [], growth: [], bottles: [], daySplit: {},
+    checks: {}, badges: {}, ideas: [], pieces: null, chrono: null, seen: {},
+    set: {
+      prenom: '', bebe: 'Bébé', naissance: today, poids: 70, reduction: false, marge: 15, gourde: 750, verre: 250,
+      creneaux: ['10:00', '13:30', '17:00', '21:00'], tiragesReq: 4, eauPct: 90, theme: 'soleil', lat: 48.95, lon: 3.13,
+      dureeCible: 20, premierAvant: '09:00', ha: { on: false, url: '', token: '' }
+    }
+  });
+
+  /* Eau : repère boissons pour une femme qui allaite (environ 2,3 L) + marge de sécurité, arrondi aux 100 ml. */
+  SL.waterBase = S => 2300 + Math.max(0, (S.set.poids || 70) - 80) * 10;
+  SL.waterGoal = S => Math.ceil(SL.waterBase(S) * (1 + (S.set.marge || 0) / 100) / 100) * 100;
+  SL.waterExpected = (S, hm) => { const k = SL.PRISES.filter(t => t <= hm).length; return Math.round(SL.waterGoal(S) * k / SL.PRISES.length / 50) * 50; };
+
+  SL.index = S => {
+    const D = {}; const get = d => D[d] || (D[d] = { pumps: [], feeds: [], wn: [], water: 0, ml: 0, n: 0 });
+    for (const p of S.pumps) { const x = get(p.d); x.pumps.push(p); x.ml += p.ml || 0; x.n++; }
+    for (const f of S.feeds) get(f.d).feeds.push(f);
+    for (const w of S.water) { const x = get(w.d); x.water += w.ml; x.wn.push(w); }
+    for (const d in D) D[d].pumps.sort((a, b) => a.t < b.t ? -1 : 1);
+    return D;
+  };
+  const EMPTY = { pumps: [], feeds: [], wn: [], water: 0, ml: 0, n: 0 };
+  SL.day = (D, d) => D[d] || EMPTY;
+
+  /* ---------- Flamme ---------- */
+  SL.dayValid = (S, x) => !!x && x.n >= S.set.tiragesReq && x.water >= SL.waterGoal(S) * S.set.eauPct / 100;
+  SL.flame = (S, D, today) => {
+    let cur = 0, rec = 0, ind = 0; const saved = [];
+    for (let d = S.start; d < today; d = SL.addDays(d, 1)) {
+      if (SL.dayValid(S, D[d])) { cur++; if (cur % 7 === 0) ind = Math.min(2, ind + 1); }
+      else if (ind > 0 && cur > 0) { ind--; saved.push(d); }
+      else cur = 0;
+      rec = Math.max(rec, cur);
+    }
+    const x = SL.day(D, today), ok = SL.dayValid(S, x), goal = SL.waterGoal(S) * S.set.eauPct / 100;
+    const week = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = SL.addDays(today, -i + (6 - ((SL.parse(today).getDay() + 6) % 7)) - 6 + ((SL.parse(today).getDay() + 6) % 7));
+      week.push(d);
+    }
+    const monday = SL.addDays(today, -((SL.parse(today).getDay() + 6) % 7));
+    const wk = [0, 1, 2, 3, 4, 5, 6].map(i => { const d = SL.addDays(monday, i); return { d, etat: d > today ? 'futur' : d === today ? (ok ? 'ok' : 'encours') : d < S.start ? 'avant' : SL.dayValid(S, D[d]) ? 'ok' : saved.includes(d) ? 'sauve' : 'non' }; });
+    return { cur: cur + (ok ? 1 : 0), base: cur, ok, ind, rec: Math.max(rec, cur + (ok ? 1 : 0)), week: wk,
+      manque: { tirages: Math.max(0, S.set.tiragesReq - x.n), eau: Math.max(0, Math.ceil((goal - x.water) / 50) * 50) } };
+  };
+
+  /* ---------- Objectifs du jour ---------- */
+  SL.QUESTS = [
+    { id: 'q_tirages', e: 1, pts: 15, t: S => S.set.tiragesReq + ' tirages dans la journée', w: 'C\'est la fréquence qui commande la production : chaque tirage est une commande passée pour demain.', fiche: 'frequence' },
+    { id: 'q_eau', e: 1, pts: 15, t: S => 'Boire ' + SL.fmtL(SL.waterGoal(S)), w: 'Bien hydratée, tu as plus d\'énergie et moins de maux de tête pendant tes gardes.', fiche: 'eau' },
+    { id: 'q_verre', e: 1, pts: 10, t: () => 'Un verre d\'eau à chaque tirage', w: 'L\'astuce la plus simple pour ne jamais oublier de boire.', fiche: 'eau' },
+    { id: 'q_massage', e: 2, pts: 15, manuel: true, t: () => 'Masser et comprimer mes seins pendant un tirage', w: 'Le geste qui fait sortir le plus de lait en plus, et le lait le plus riche.', fiche: 'massage' },
+    { id: 'q_matin', e: 3, pts: 20, t: S => 'Premier tirage avant ' + SL.fmtH(S.set.premierAvant), w: 'Le matin, les seins sont pleins et l\'hormone du lait est haute.', fiche: 'matin' },
+    { id: 'q_leo', e: 4, pts: 10, manuel: true, t: S => 'Photo, vidéo ou odeur de ' + S.set.bebe + ' pendant un tirage', w: 'Penser à son bébé déclenche l\'ocytocine, l\'hormone qui fait couler le lait.', fiche: 'ejection' },
+    { id: 'q_duree', e: 4, pts: 10, t: S => 'Tirer au moins ' + (S.set.dureeCible - 2) + ' min à chaque fois', w: 'Les dernières minutes disent à ton corps d\'en fabriquer plus.', fiche: 'duree' },
+    { id: 'q_nuit', e: 5, pts: 15, t: S => 'Proposer le sein à ' + S.set.bebe + ' cette nuit', w: 'Qu\'il tète ou qu\'il refuse, proposer compte : la nuit est le meilleur moment pour la production.', fiche: 'nuit' },
+    { id: 'q_bonus', e: 5, pts: 25, t: () => 'Bonus : un tirage en plus, ou juste après un refus du sein', w: 'Chez toi, chaque tirage en plus se voit sur le total de la journée.', fiche: 'frequence' }
+  ];
+  SL.KEY = { 1: 'q_eau', 2: 'q_massage', 3: 'q_matin', 4: 'q_leo' };
+  SL.ETAPES = ['', 'Les bases', 'Les mains d\'or', 'La matinale', 'Le rituel', 'La totale'];
+  SL.questDone = (S, D, q, date) => {
+    const x = SL.day(D, date), ck = (S.checks[date] || {})[q.id];
+    switch (q.id) {
+      case 'q_tirages': return x.n >= S.set.tiragesReq;
+      case 'q_eau': return x.water >= SL.waterGoal(S) * S.set.eauPct / 100;
+      case 'q_verre': return x.n > 0 && x.pumps.every(p => x.wn.some(w => Math.abs(SL.min(w.t) - SL.min(p.t)) <= 45));
+      case 'q_matin': { const f = x.pumps.find(p => p.t >= '04:00'); return !!f && f.t < S.set.premierAvant; }
+      case 'q_duree': { const m = x.pumps.filter(p => p.min); return m.length > 0 && m.every(p => p.min >= S.set.dureeCible - 2); }
+      case 'q_nuit': return x.feeds.some(f => f.t < '08:00') || SL.day(D, SL.addDays(date, -1)).feeds.some(f => f.t >= '21:00');
+      case 'q_bonus': return x.n > S.set.tiragesReq || x.feeds.some(f => f.refus && x.pumps.some(p => { const dt = SL.min(p.t) - SL.min(f.t); return dt >= 0 && dt <= 90; }));
+      default: return !!ck;
+    }
+  };
+  SL.questProg = (S, D, q, date) => {
+    const x = SL.day(D, date);
+    if (q.id === 'q_tirages') return Math.min(x.n, S.set.tiragesReq) + ' sur ' + S.set.tiragesReq;
+    if (q.id === 'q_eau') return SL.fmtL(x.water) + ' sur ' + SL.fmtL(SL.waterGoal(S));
+    if (q.id === 'q_verre' && x.n) return x.pumps.filter(p => x.wn.some(w => Math.abs(SL.min(w.t) - SL.min(p.t)) <= 45)).length + ' sur ' + x.n;
+    return '';
+  };
+  SL.quests = (S, D, date) => SL.QUESTS.filter(q => q.e <= S.etape).map(q => ({ q, done: SL.questDone(S, D, q, date), prog: SL.questProg(S, D, q, date), neuf: q.e === S.etape && S.etape > 1 }));
+  /* Passage à l'étape suivante : l'objectif clé de l'étape est réussi au moins 4 jours sur les 7 derniers. */
+  SL.etapeReady = (S, D, today) => {
+    const k = SL.KEY[S.etape]; if (!k) return false;
+    const q = SL.QUESTS.find(z => z.id === k); let n = 0;
+    for (let i = 0; i < 7; i++) { const d = SL.addDays(today, -i); if (d >= S.start && SL.questDone(S, D, q, d)) n++; }
+    return n >= 4;
+  };
+  SL.etapeProg = (S, D, today) => {
+    const k = SL.KEY[S.etape]; if (!k) return null;
+    const q = SL.QUESTS.find(z => z.id === k); let n = 0;
+    for (let i = 0; i < 7; i++) { const d = SL.addDays(today, -i); if (d >= S.start && SL.questDone(S, D, q, d)) n++; }
+    return { n: Math.min(n, 4), sur: 4, titre: q.t(S) };
+  };
+
+  /* ---------- Badges ---------- */
+  SL.BADGES = [
+    { id: 'premier', n: 'Première goutte', d: 'Ton premier tirage', i: 'biberon' },
+    { id: 'l1', n: 'Premier litre', d: '1 litre tiré au total', i: 'biberon', L: 1 },
+    { id: 'l10', n: 'Dix litres', d: '10 litres tirés', i: 'biberon', L: 10 },
+    { id: 'l25', n: 'Laitière en chef', d: '25 litres tirés', i: 'biberon', L: 25 },
+    { id: 'l50', n: 'Fontaine de jouvence', d: '50 litres tirés', i: 'biberon', L: 50 },
+    { id: 'l100', n: 'Voie lactée', d: '100 litres tirés', i: 'etoile', L: 100 },
+    { id: 't100', n: 'Cent tirages', d: '100 tirages', i: 'medaille', T: 100 },
+    { id: 't500', n: 'Cinq cents tirages', d: '500 tirages', i: 'medaille', T: 500 },
+    { id: 't1000', n: 'Mille tirages', d: '1 000 tirages', i: 'etoile', T: 1000 },
+    { id: 'record', n: 'Record battu', d: 'Ton meilleur tirage depuis l\'appli', i: 'courbe' },
+    { id: 'nuit', n: 'Guerrière de la nuit', d: '10 tétées entre minuit et 5 h', i: 'lune' },
+    { id: 'chameau', n: 'Chameau repenti', d: 'Objectif d\'eau atteint une première fois', i: 'goutte' },
+    { id: 'oasis', n: 'Oasis', d: 'Objectif d\'eau 7 jours de suite', i: 'goutte' },
+    { id: 'f7', n: 'Flamme de 7 jours', d: '7 jours de suite', i: 'flamme', F: 7 },
+    { id: 'f30', n: 'Flamme de 30 jours', d: '30 jours de suite', i: 'flamme', F: 30 },
+    { id: 'f100', n: 'Flamme éternelle', d: '100 jours de suite', i: 'flamme', F: 100 },
+    { id: 'matinale', n: 'La matinale', d: '5 premiers tirages faits tôt', i: 'soleil' },
+    { id: 'plus', n: 'Un de plus', d: 'Une journée avec un tirage en plus', i: 'plus' },
+    { id: 'mains', n: 'Mains d\'or', d: '10 tirages avec massage', i: 'coeur' },
+    { id: 'tenace', n: 'Tenace', d: 'Un tirage juste après un refus du sein', i: 'coeur' },
+    { id: 'm4', n: '4 mois de lait', d: 'Ton lait pour ses 4 mois', i: 'bebe', M: 4 },
+    { id: 'm6', n: '6 mois de lait', d: 'Ton lait pour ses 6 mois', i: 'bebe', M: 6 },
+    { id: 'm9', n: '9 mois de lait', d: 'Ton lait pour ses 9 mois', i: 'bebe', M: 9 },
+    { id: 'm12', n: 'Un an de lait', d: 'Ton lait pour son premier anniversaire', i: 'etoile', M: 12 }
+  ];
+  SL.badges = (S, D, today, fl) => {
+    const tot = S.pumps.reduce((a, p) => a + (p.ml || 0), 0), n = S.pumps.length, goal = SL.waterGoal(S) * S.set.eauPct / 100;
+    const days = Object.keys(D).filter(d => d >= S.start).sort();
+    const old = S.pumps.filter(p => p.d < S.start), mx = old.reduce((a, p) => Math.max(a, p.ml || 0), 0);
+    let run = 0, oasis = false; for (let d = S.start; d <= today; d = SL.addDays(d, 1)) { if (SL.day(D, d).water >= goal) { run++; if (run >= 7) oasis = true; } else if (d < today) run = 0; }
+    const qd = id => { const q = SL.QUESTS.find(z => z.id === id); return days.filter(d => SL.questDone(S, D, q, d)).length; };
+    const lastPump = S.pumps.reduce((a, p) => p.d > a ? p.d : a, ''), ageM = d => { const b = SL.parse(S.set.naissance), x = SL.parse(d); return (x.getFullYear() - b.getFullYear()) * 12 + x.getMonth() - b.getMonth() - (x.getDate() < b.getDate() ? 1 : 0); };
+    const got = {};
+    for (const b of SL.BADGES) {
+      let ok = false;
+      if (b.L) ok = tot >= b.L * 1000; else if (b.T) ok = n >= b.T; else if (b.F) ok = fl.rec >= b.F; else if (b.M) ok = !!lastPump && ageM(lastPump) >= b.M;
+      else if (b.id === 'premier') ok = n > 0;
+      else if (b.id === 'record') ok = mx > 0 ? S.pumps.some(p => p.d >= S.start && (p.ml || 0) > mx) : false;
+      else if (b.id === 'nuit') ok = S.feeds.filter(f => !f.refus && f.t < '05:00').length >= 10;
+      else if (b.id === 'chameau') ok = days.some(d => D[d].water >= goal);
+      else if (b.id === 'oasis') ok = oasis;
+      else if (b.id === 'matinale') ok = qd('q_matin') >= 5;
+      else if (b.id === 'plus') ok = days.some(d => D[d].n > S.set.tiragesReq);
+      else if (b.id === 'mains') ok = Object.keys(S.checks).filter(d => S.checks[d].q_massage).length >= 10;
+      else if (b.id === 'tenace') ok = days.some(d => D[d].feeds.some(f => f.refus && D[d].pumps.some(p => { const dt = SL.min(p.t) - SL.min(f.t); return dt >= 0 && dt <= 90; })));
+      if (ok) got[b.id] = true;
+    }
+    return got;
+  };
+
+  /* ---------- Points (biberons) : calculés à partir du journal, ils ne dépendent que de ce qu'elle a fait. ---------- */
+  SL.points = (S, D, today, fl, got) => {
+    let p = 0; const goal = SL.waterGoal(S);
+    for (const pu of S.pumps) p += 10 + Math.floor((pu.ml || 0) / 10);
+    for (const f of S.feeds) p += f.refus ? 10 : 15;
+    for (const d in D) {
+      const x = D[d];
+      if (x.water) { p += Math.floor(Math.min(x.water, goal) / 100); }
+      if (d >= S.start) { if (SL.dayValid(S, x)) p += 20; for (const q of SL.QUESTS) if (SL.questDone(S, D, q, d)) p += q.pts; }
+    }
+    p += Object.keys(got).length * 50;
+    if (fl.rec >= 7) p += 100; if (fl.rec >= 30) p += 500; if (fl.rec >= 100) p += 2000;
+    return p;
+  };
+  SL.level = pts => {
+    let i = 0; while (i + 1 < SL.LEVELS.length && pts >= SL.LEVELS[i + 1].p) i++;
+    const a = SL.LEVELS[i], b = SL.LEVELS[i + 1];
+    return { i: i + 1, nom: a.n, suivant: b ? b.n : null, reste: b ? b.p - pts : 0, pct: b ? Math.round((pts - a.p) / (b.p - a.p) * 100) : 100, total: SL.LEVELS.length };
+  };
+  SL.pumpPoints = ml => 10 + Math.floor((ml || 0) / 10);
+
+  /* ---------- Statistiques ---------- */
+  SL.slotOf = (S, t) => { let best = 0, bd = 1e9; S.set.creneaux.forEach((c, i) => { const d = Math.abs(SL.min(c) - SL.min(t)); if (d < bd) { bd = d; best = i; } }); return best; };
+  SL.slotAvg = (S, D, today, days) => {
+    const from = SL.addDays(today, -(days || 30)), acc = S.set.creneaux.map(() => []);
+    for (const p of S.pumps) if (p.d >= from && p.d < today && p.ml) acc[SL.slotOf(S, p.t)].push(p.ml);
+    return acc.map(a => a.length >= 3 ? Math.round(SL.mean(a)) : null);
+  };
+  SL.series = (D, today, n) => { const out = []; for (let i = n - 1; i >= 0; i--) { const d = SL.addDays(today, -i), x = SL.day(D, d); out.push({ d, ml: x.ml, n: x.n }); } return out; };
+  SL.avgDays = (D, from, to) => { const a = []; for (let d = from; d <= to; d = SL.addDays(d, 1)) if (D[d] && D[d].n) a.push(D[d]); return { ml: SL.mean(a.map(x => x.ml)), n: SL.mean(a.map(x => x.n)), jours: a.length, liste: a }; };
+
+  /* Biberon du jour : se remplit avec les tirages et l'eau de la journée (0 à 100). */
+  SL.jourPct = (S, x) => Math.round((Math.min(1, x.n / S.set.tiragesReq) + Math.min(1, x.water / (SL.waterGoal(S) * S.set.eauPct / 100))) * 50);
+
+  SL.bottlesDay = (S, d) => { const b = S.bottles.filter(x => x.d === d).sort((a, c) => a.t < c.t ? -1 : 1); return { liste: b, mat: b.filter(x => x.type === 'maternel').reduce((a, x) => a + x.ml, 0), inf: b.filter(x => x.type !== 'maternel').reduce((a, x) => a + x.ml, 0) }; };
+
+  /* Statistiques depuis la naissance. Les tirages importés sans durée sont comptés avec sa durée habituelle. */
+  SL.stats = (S, D, today) => {
+    const P = S.pumps, tot = P.reduce((a, p) => a + (p.ml || 0), 0), avecMin = P.filter(p => p.min), dureeHab = avecMin.length ? Math.round(SL.mean(avecMin.map(p => p.min))) : S.set.dureeCible;
+    const minT = P.reduce((a, p) => a + (p.min || dureeHab), 0), F = S.feeds.filter(f => !f.refus), minF = F.reduce((a, f) => a + (f.min || 0), 0);
+    let bestDay = null; for (const d in D) if (D[d].n && (!bestDay || D[d].ml > D[bestDay].ml)) bestDay = d;
+    const bestPump = P.reduce((a, p) => (!a || (p.ml || 0) > a.ml) ? p : a, null), jours = Object.keys(D).filter(d => D[d].n).length;
+    const eau = S.water.reduce((a, w) => a + w.ml, 0);
+    return { tot, n: P.length, minT, estime: avecMin.length < P.length, dureeHab, tetees: F.length, minF, refus: S.feeds.length - F.length, bestDay, bestDayMl: bestDay ? D[bestDay].ml : 0, bestPump, jours,
+      bibMat: S.bottles.filter(b => b.type === 'maternel').reduce((a, b) => a + b.ml, 0), bibN: S.bottles.filter(b => b.type === 'maternel').length,
+      moyTirage: P.length ? Math.round(tot / P.length) : 0, biberons: Math.round(tot / 120), eau, age: SL.diffDays(S.set.naissance, today) };
+  };
+
+  /* ---------- Conseils personnalisés : uniquement à partir de SES chiffres. ---------- */
+  SL.insights = (S, D, today, hm) => {
+    const out = [], r = Math.round, y = SL.addDays(today, -1), B = S.set.bebe;
+    const add = (id, ton, prio, titre, texte, fiche) => out.push({ id, ton, prio, titre, texte, fiche });
+    const w1 = SL.avgDays(D, SL.addDays(today, -7), y), w2 = SL.avgDays(D, SL.addDays(today, -14), SL.addDays(today, -8));
+    const m60 = SL.avgDays(D, SL.addDays(today, -60), y), d30 = SL.avgDays(D, SL.addDays(today, -30), y);
+    const tot = S.pumps.reduce((a, p) => a + (p.ml || 0), 0);
+    // Par nombre de tirages (60 jours)
+    const byN = {}; m60.liste.forEach(x => (byN[x.n] = byN[x.n] || []).push(x.ml));
+    const req = S.set.tiragesReq; let gain = null;
+    if ((byN[req] || []).length >= 5 && (byN[req + 1] || []).length >= 5) gain = r(SL.mean(byN[req + 1]) - SL.mean(byN[req]));
+    let perte = null;
+    if ((byN[req] || []).length >= 5 && (byN[req - 1] || []).length >= 5) perte = r(SL.mean(byN[req]) - SL.mean(byN[req - 1]));
+
+    // 1. Journée basse : rassurer d'abord
+    const yx = SL.day(D, y), ecart = r(SL.sd(d30.liste.map(x => x.ml)));
+    if (yx.n && d30.jours >= 10 && yx.ml < d30.ml * 0.8)
+      add('bas', 'rassure', 95, 'Hier était un jour sans, et c\'est normal',
+        'Hier : ' + r(yx.ml) + ' ml, ta moyenne est à ' + r(d30.ml) + ' ml. Chez toi, une journée varie d\'environ ' + ecart + ' ml en plus ou en moins : c\'est une vague, pas une baisse.' + (yx.n < req ? ' Tu avais fait ' + yx.n + ' tirage' + (yx.n > 1 ? 's' : '') + ' au lieu de ' + req + ' : la différence vient surtout de là.' : '') + (S.set.reduction ? ' Et après une réduction mammaire, chaque biberon de ton lait est une victoire.' : ''), S.set.reduction ? 'reduction' : 'variations');
+    // 2. Tendance sur 7 jours
+    if (w1.jours >= 5 && w2.jours >= 5) {
+      const ch = (w1.ml - w2.ml) / w2.ml;
+      if (ch >= 0.05) add('hausse', 'bravo', 80, 'Ta production remonte', 'Ces 7 derniers jours : ' + r(w1.ml) + ' ml par jour, contre ' + r(w2.ml) + ' la semaine d\'avant. Ce que tu fais marche, continue comme ça.', 'frequence');
+      else if (ch <= -0.1) add('baisse', 'rassure', 85, 'Une semaine plus basse, et on sait pourquoi',
+        'Ces 7 derniers jours : ' + r(w1.ml) + ' ml par jour, contre ' + r(w2.ml) + ' avant.' + (w1.n < w2.n - 0.2 ? ' Tu es passée de ' + w2.n.toFixed(1).replace('.', ',') + ' à ' + w1.n.toFixed(1).replace('.', ',') + ' tirages par jour : c\'est la fréquence qui a bougé, pas ton corps.' : '') + ' La production suit la demande : elle remonte en quelques jours quand les tirages reviennent.', 'frequence');
+      else add('stable', 'bravo', 40, 'Ta production tient bon', r(w1.ml) + ' ml par jour en moyenne cette semaine, stable par rapport à la précédente. La régularité, c\'est toi.', 'variations');
+    }
+    // 3. Effet d'un tirage en plus, d'après ses propres journées
+    if (gain !== null && gain > 15) add('gain', 'astuce', 70, 'Chez toi, un tirage en plus se voit',
+      'Sur tes 60 derniers jours, tes journées à ' + (req + 1) + ' tirages font en moyenne ' + gain + ' ml de plus que tes journées à ' + req + '. Un petit tirage en plus quand tu peux, et ' + B + ' a un biberon de ton lait en plus dans la semaine.', 'frequence');
+    if (perte !== null && perte > 15) add('perte', 'astuce', 60, 'Le ' + req + 'e tirage compte vraiment',
+      'Tes journées à ' + req + ' tirages font en moyenne ' + perte + ' ml de plus que tes journées à ' + (req - 1) + '. Quand la journée est chargée, même un tirage court vaut mieux que pas de tirage.', 'frequence');
+    // 4. Premier tirage tôt
+    const tot_ = [], tard = [];
+    m60.liste.forEach(x => { const f = x.pumps.find(p => p.t >= '04:00'); if (f) (f.t < S.set.premierAvant ? tot_ : tard).push(x.ml); });
+    if (tot_.length >= 5 && tard.length >= 5) {
+      const dlt = r(SL.mean(tot_) - SL.mean(tard));
+      if (dlt > 15) add('matin', 'astuce', 75, 'Tes matins valent de l\'or',
+        'Quand ton premier tirage est avant ' + SL.fmtH(S.set.premierAvant) + ', ta journée fait en moyenne ' + dlt + ' ml de plus (' + r(SL.mean(tot_)) + ' ml contre ' + r(SL.mean(tard)) + '). Si tu peux tirer peu après ton réveil, c\'est le créneau le plus rentable.', 'matin');
+    }
+    // 5. Longue pause de nuit
+    const gaps = [];
+    for (let i = 1; i <= 14; i++) { const d = SL.addDays(today, -i), a = SL.day(D, SL.addDays(d, -1)), b = SL.day(D, d); if (a.n && b.n) gaps.push((1440 - SL.min(a.pumps[a.n - 1].t) + SL.min(b.pumps[0].t)) / 60); }
+    if (gaps.length >= 5 && SL.mean(gaps) >= 11) add('pause', 'astuce', 65, 'Ta plus longue pause : ' + r(SL.mean(gaps)) + ' h',
+      'Entre ton dernier tirage du soir et le premier du lendemain, il se passe en moyenne ' + r(SL.mean(gaps)) + ' h. Les tétées de nuit de ' + B + ' aident beaucoup. Les nuits où il ne tète pas, avancer le premier tirage raccourcit cette pause.', 'nuit');
+    // 6. Sein champion
+    let g = 0, dr = 0; const from30 = SL.addDays(today, -30);
+    for (const d in S.daySplit) if (d >= from30) { g += S.daySplit[d].g || 0; dr += S.daySplit[d].d || 0; }
+    for (const p of S.pumps) if (p.d >= from30 && p.g != null && p.dr != null) { g += p.g; dr += p.dr; }
+    if (g + dr > 1000) { const pg = r(g / (g + dr) * 100); if (pg >= 62 || pg <= 38) { const fort = pg >= 62 ? 'gauche' : 'droit', faible = pg >= 62 ? 'droit' : 'gauche';
+      add('asym', 'rassure', 50, 'Ton sein ' + fort + ' est ton champion', 'Il donne ' + Math.max(pg, 100 - pg) + ' % de ton lait ce mois-ci. ' + (S.set.reduction ? 'Après une réduction mammaire c\'est très fréquent : un côté a souvent gardé plus de canaux que l\'autre.' : 'Presque toutes les mamans ont un sein plus généreux, ça n\'a rien d\'inquiétant.') + ' Pour encourager le ' + faible + ' : masse-le davantage et laisse-le tirer 2 à 3 minutes de plus.', S.set.reduction ? 'reduction' : 'asymetrie'); } }
+    // 7. Meilleur créneau
+    const sa = SL.slotAvg(S, D, today, 30); let bi = -1; sa.forEach((v, i) => { if (v !== null && (bi < 0 || v > sa[bi])) bi = i; });
+    if (bi >= 0 && sa.filter(v => v !== null).length >= 2) add('creneau', 'bravo', 35, 'Ton meilleur créneau : ' + SL.fmtH(S.set.creneaux[bi]), 'En moyenne ' + sa[bi] + ' ml sur ce tirage ces 30 derniers jours. C\'est celui à protéger en priorité quand la journée déborde.', 'frequence');
+    // 8. Durée
+    const rec = S.pumps.filter(p => p.d >= SL.addDays(today, -7) && p.min);
+    if (rec.length >= 4 && rec.filter(p => p.min < 15).length >= 3) add('duree', 'astuce', 55, 'Quelques minutes de plus', 'Plusieurs tirages de la semaine ont duré moins de 15 min. Continuer 2 minutes après les dernières gouttes dit à ton corps d\'en fabriquer davantage.', 'duree');
+    // 9. Refus du sein
+    const refus = S.feeds.filter(f => f.refus && f.d >= SL.addDays(today, -3)).length;
+    if (refus) add('refus', 'rassure', 90, B + ' a refusé le sein : ce n\'est pas toi', 'Un bébé qui s\'impatiente au sein ne rejette pas sa maman : il a pris goût au débit rapide du biberon. Proposer quand il est à moitié endormi marche souvent mieux. Et un tirage juste après un refus garde ta production intacte.', 'refus');
+    // 10. Eau
+    const eau7 = []; for (let i = 1; i <= 7; i++) { const d = SL.addDays(today, -i); if (d >= S.start) eau7.push(SL.day(D, d).water); }
+    if (eau7.length >= 3 && SL.mean(eau7) < SL.waterGoal(S) * 0.75) add('eau', 'astuce', 58, 'Le chameau peut mieux faire', 'En moyenne ' + SL.fmtL(r(SL.mean(eau7) / 50) * 50) + ' par jour cette semaine, pour un objectif de ' + SL.fmtL(SL.waterGoal(S)) + '. L\'astuce qui marche : la gourde à côté du tire-lait, et un verre à chaque tirage.', 'eau');
+    // 11. Pièces du tire-lait
+    const dp = S.pieces ? SL.diffDays(S.pieces, today) : 999;
+    if (dp > 45) add('pieces', 'astuce', S.pieces ? 45 : 62, 'Un coup d\'œil aux pièces du tire-lait', (S.pieces ? 'Dernière vérification il y a ' + dp + ' jours.' : 'À quand remonte le dernier changement des valves et membranes ?') + ' Avec ' + req + ' tirages par jour, elles se détendent en quelques semaines et l\'aspiration baisse sans prévenir. C\'est la cause la plus simple à corriger quand on tire moins.', 'pieces');
+    if (S.set.reduction && tot >= 1000) add('reduc', 'rassure', 48, 'Ce que tu fais est remarquable', 'Après une réduction mammaire, une partie des canaux ne sont plus reliés : ta production a peut-être un plafond qui n\'a rien à voir avec tes efforts. Et pourtant tu as déjà tiré ' + SL.fmtL(r(tot / 100) * 100) + '. Compléter avec un autre lait n\'enlève rien à ça.', 'reduction');
+    // 12. Le chemin parcouru
+    if (tot >= 1000) { const j = SL.diffDays(S.set.naissance, today); add('cumul', 'bravo', 30, SL.fmtL(r(tot / 100) * 100) + ' de lait pour ' + B, 'En ' + S.pumps.length + ' tirages, depuis ' + j + ' jours. Chaque biberon de ton lait compte, quelle que soit sa taille.', 'mixte'); }
+    return out.sort((a, b) => b.prio - a.prio);
+  };
+
+  /* Petits mots du bébé (rassurants, jamais culpabilisants). */
+  SL.MOTS = [
+    'Chaque goutte de ton lait est un cadeau pour moi.', 'Tu fais un travail énorme, maman. Je le sais.', 'Un jour plus bas, ça arrive. Demain est un autre jour.',
+    'Ton lait change chaque jour pour me protéger.', 'Je grandis bien grâce à toi.', 'Pas besoin d\'être parfaite : sois là, c\'est déjà tout.',
+    'Tirer ton lait au travail, c\'est héroïque. Vraiment.', 'Même un petit biberon de ton lait, c\'est un trésor.', 'Respire, détends tes épaules : le lait coule mieux quand tu es bien.',
+    'Tu es ma maman préférée. Et de loin.', 'Bois un coup à ma santé !', 'Ce que tu fais pour moi, peu de gens le mesurent. Moi si.', 'Ton corps fait de son mieux, et son mieux me va très bien.', 'Peu importe la quantité : c\'est ton lait, et c\'est le meilleur.'
+  ];
+  SL.mood = (S, D, today, hm, nuit) => {
+    const x = SL.day(D, today), late = x.water < SL.waterExpected(S, hm) - SL.waterGoal(S) / 8;
+    if (S.chrono) return { m: 'boit', t: 'Miam. Pense à masser, et à ton verre d\'eau.' };
+    if (late && hm >= '08:30' && hm < '22:00') return { m: 'soif', t: 'J\'ai soif pour toi, maman ! Un grand verre et on est quittes.' };
+    if (x.n >= S.set.tiragesReq && x.water >= SL.waterGoal(S) * S.set.eauPct / 100) return { m: 'fete', t: 'Journée parfaite ! Tu es la meilleure.' };
+    if (nuit) return { m: 'dodo', t: 'Chut... on se repose. Tu as bien travaillé aujourd\'hui.' };
+    const i = (SL.diffDays('2026-01-01', today) + x.n) % SL.MOTS.length;
+    return { m: 'content', t: SL.MOTS[(i + SL.MOTS.length) % SL.MOTS.length] };
+  };
+
+  /* ---------- Soleil (thème Nuit du coucher au lever) ---------- */
+  SL.sun = (date, lat, lon) => {
+    const n = Math.floor((date - new Date(date.getFullYear(), 0, 0)) / 864e5), rad = Math.PI / 180;
+    const B = 360 / 365 * (n - 81) * rad, eot = 9.87 * Math.sin(2 * B) - 7.53 * Math.cos(B) - 1.5 * Math.sin(B);
+    const decl = 23.44 * Math.sin(B) * rad, c = (Math.sin(-0.833 * rad) - Math.sin(lat * rad) * Math.sin(decl)) / (Math.cos(lat * rad) * Math.cos(decl));
+    const H = Math.acos(Math.max(-1, Math.min(1, c))) / rad, noon = 720 - 4 * lon - eot - date.getTimezoneOffset();
+    return { lever: noon - 4 * H, coucher: noon + 4 * H };
+  };
+  SL.isNight = (S, now) => {
+    const t = S.set.theme, m = now.getHours() * 60 + now.getMinutes();
+    if (t === 'douceur') return false; if (t === 'nuit') return true;
+    if (t === 'horaires') return m >= 20 * 60 || m < 7 * 60;
+    const s = SL.sun(now, S.set.lat, S.set.lon); return m < s.lever || m >= s.coucher;
+  };
+
+  /* ---------- Import (fichier préparé depuis l'export Baby Tracker, ou sauvegarde) ---------- */
+  SL.importData = (S, data) => {
+    const res = { pumps: 0, feeds: 0, growth: 0 };
+    const kp = new Set(S.pumps.map(p => p.d + p.t)), kf = new Set(S.feeds.map(f => f.d + f.t)), kg = new Set(S.growth.map(x => x.d));
+    for (const p of data.pumps || []) if (!kp.has(p.d + p.t)) { S.pumps.push({ id: SL.uid(), d: p.d, t: p.t, ml: p.ml, g: p.g == null ? null : p.g, dr: p.dr == null ? null : p.dr, min: p.min || null, imp: 1 }); res.pumps++; }
+    for (const f of data.feeds || []) if (!kf.has(f.d + f.t)) { S.feeds.push({ id: SL.uid(), d: f.d, t: f.t, min: f.min || null, cote: f.cote || null, refus: !!f.refus, imp: 1 }); res.feeds++; }
+    for (const x of data.growth || []) if (!kg.has(x.d)) { kg.add(x.d); S.growth.push({ id: SL.uid(), d: x.d, kg: x.kg || null, cm: x.cm || null, pc: x.pc || null }); res.growth++; }
+    Object.assign(S.daySplit, data.daySplit || {});
+    const kb = new Set(S.bottles.map(b => b.d + b.t + b.type));
+    for (const b of data.bottles || []) if (!kb.has(b.d + b.t + b.type)) { S.bottles.push({ id: SL.uid(), d: b.d, t: b.t, type: b.type, ml: b.ml, imp: 1 }); }
+    if (data.set) for (const k in data.set) S.set[k] = data.set[k];
+    S.growth.sort((a, b) => a.d < b.d ? -1 : 1);
+    return res;
+  };
+
+  g.SL = SL;
+  if (typeof module !== 'undefined' && module.exports) module.exports = SL;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
