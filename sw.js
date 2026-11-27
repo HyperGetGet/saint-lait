@@ -1,7 +1,7 @@
 /* Le Saint Lait — fonctionnement hors ligne. Changer VERSION à chaque mise à jour. */
-const VERSION = 'saint-lait-1.1.2';
+const VERSION = 'saint-lait-1.1.3';
 const FILES = ['./', 'index.html', 'config.js', 'core.js', 'oms.js', 'bible.js', 'app.js', 'sync.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
-self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
+self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION && k !== 'saint-lait-polices').map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
@@ -12,7 +12,8 @@ self.addEventListener('fetch', e => {
   }
   if (u.origin !== self.location.origin) return;
   e.respondWith(caches.open(VERSION).then(c => c.match(e.request, { ignoreSearch: true }).then(r => {
-    const net = fetch(e.request).then(n => { if (n.ok) c.put(e.request, n.clone()); return n; }).catch(() => r);
+    /* 'no-cache' : on redemande toujours au serveur si le fichier a changé, sans attendre les 10 minutes de mémoire du navigateur. */
+    const net = fetch(e.request, { cache: 'no-cache' }).then(n => { if (n.ok) c.put(e.request, n.clone()); return n; }).catch(() => r);
     return r || net;
   })));
 });
