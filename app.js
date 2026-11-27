@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.0.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.1.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let S, D, now, today, hm, C = {}, view = 'accueil', arg = null, PH = {}, timer = null, sel = {}, sheetKind = null;
 
@@ -19,9 +19,11 @@
     if (!S || !S.set) S = def;
     for (const k in def) if (S[k] === undefined) S[k] = def[k];
     for (const k in def.set) if (S.set[k] === undefined) S.set[k] = def.set[k];
-    S.photos = S.photos || []; S.faces = S.faces || {};
+    S.photos = S.photos || []; S.faces = S.faces || {}; S.sync = S.sync || { last: 0, h: {}, init: false, mh: null }; S.profil = S.profil || 'maman';
+    SL.migrateIds(S);
   }
-  function persist() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Mémoire du téléphone pleine : pense à exporter une sauvegarde.'); } haPush(); }
+  function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+  function persist() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Mémoire du téléphone pleine : pense à exporter une sauvegarde.'); } haPush(); if (window.SLSync) window.SLSync.push(); }
   function compute() {
     now = new Date(); today = SL.ymd(now); hm = SL.hm(now); D = SL.index(S);
     const fl = SL.flame(S, D, today), got = SL.badges(S, D, today, fl); for (const id in S.badges) got[id] = true; /* un badge gagné reste gagné */
@@ -38,6 +40,7 @@
     const up = C.lvl.i > (S.seen.lvl || 0); S.seen.lvl = Math.max(S.seen.lvl || 0, C.lvl.i);
     persist(); render();
     const gain = C.pts - before;
+    if (S.profil === 'papa') { if (msg) toast(msg); return; }
     if (up) fete('niveau'); else if (news.length) fete('badge', news); else if (etape) fete('etape');
     else if (msg) toast(msg + (gain > 0 ? '  +' + gain + ' biberons' : ''));
   }
@@ -92,9 +95,9 @@
     return out;
   }
   function vAccueil() {
+    if (S.profil === 'papa') return vAccueilPapa();
     const h = now.getHours(), salut = h < 5 ? 'Bonne nuit' : h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir', fl = C.fl, x = C.x;
     const mood = SL.mood(S, D, today, hm, C.nuit), slots = slotsToday(), next = slots.find(s => !s.n), y = SL.day(D, SL.addDays(today, -1));
-    const fact = BIENFAITS[(SL.diffDays('2026-01-01', today) % BIENFAITS.length + BIENFAITS.length) % BIENFAITS.length];
     const photo = S.photos.length ? PH['photo:' + S.photos[SL.diffDays('2026-01-01', today) % S.photos.length]] : null;
     const ins = SL.insights(S, D, today, hm), top = ins.length ? ins[Math.min(ins.length - 1, (sel.ins || 0))] : null;
     const pct = SL.jourPct(S, x), qs = SL.quests(S, D, today), todo = qs.filter(q => !q.done).slice(0, 3);
@@ -102,8 +105,8 @@
     let o = '<div class="row">' + mascot(mood.m, 56) + '<div class="grow"><h1>' + salut + (S.set.prenom ? ' ' + esc(S.set.prenom) : '') + '</h1><div class="s sb mut">' + esc(C.lvl.nom) + ' · grade ' + C.lvl.i + ' sur ' + C.lvl.total + '</div></div>' +
       '<button class="chip" data-a="go" data-v="trophees" aria-label="Série de ' + fl.cur + ' jours">' + ic('flamme', 18) + fl.cur + ' j</button></div>';
     o += '<div class="bubble">' + esc(mood.t) + '</div>';
-    if (photo) o += '<div class="hero" style="background-image:url(' + photo + ')"><div class="in"><div class="xs b">Le savais-tu ?</div><div class="sb">' + esc(fact) + '</div></div></div>';
-    else o += '<div class="card warm"><div class="t">Le savais-tu ?</div><div class="sb s">' + esc(fact) + '</div></div>';
+    if (window.SLSync && !window.SLSync.status().user && !S.seen.syncNon) o += '<div class="card"><div class="b">Relie vos deux téléphones</div><div class="s sb mut">Connecte-toi avec Google : tout ce que vous notez apparaît chez l\'autre.</div><div class="g2"><button class="btn pri" data-a="syncIn">Se connecter</button><button class="btn" data-a="syncNon">Plus tard</button></div></div>';
+    o += factCard(photo);
     if (hm >= '17:00' && !fl.ok && fl.base > 0) {
       const m = []; if (fl.manque.tirages) m.push(fl.manque.tirages + ' tirage' + (fl.manque.tirages > 1 ? 's' : '')); if (fl.manque.eau) m.push(fl.manque.eau + ' ml d\'eau');
       o += '<div class="card flame"><div class="b">Ta série de ' + fl.base + ' jour' + (fl.base > 1 ? 's' : '') + ' se joue ce soir</div><div class="s sb">Il te reste ' + m.join(' et ') + ' avant minuit pour la garder.' + (fl.ind ? ' Tu as ' + fl.ind + ' indulgence' + (fl.ind > 1 ? 's' : '') + ' en réserve, mais autant la garder pour un vrai coup dur.' : '') + '</div></div>';
@@ -122,6 +125,30 @@
       todo.map(qRow).join('') + '<button class="btn" data-a="go" data-v="trophees">Voir tous mes objectifs</button></div>';
     o += '<div class="card"><div class="row"><div class="grow"><div class="s sb mut">Cette nuit</div><div class="b">' + (nuitF.length ? (nuitF.length - refus) + ' tétée' + (nuitF.length - refus > 1 ? 's' : '') + (refus ? ' · ' + refus + ' refus du sein' : '') : 'Rien de noté') + '</div></div><button class="btn" data-a="feedForm">Noter</button></div></div>';
     if (top) o += '<div class="card warm"><div class="row"><div class="t grow">' + esc(top.titre) + '</div>' + (ins.length > 1 ? '<button class="btn ghost s" data-a="insNext">Autre conseil</button>' : '') + '</div><div class="s sb">' + esc(top.texte) + '</div>' + (top.fiche ? '<button class="btn inv" data-a="fiche" data-id="' + top.fiche + '">Lire la fiche</button>' : '') + '</div>';
+    o += '<div class="g3"><button class="btn" data-a="go" data-v="bible">' + ic('livre', 20) + 'Bible</button><button class="btn" data-a="go" data-v="idees">' + ic('ampoule', 20) + 'Idées</button><button class="btn" data-a="go" data-v="reglages">' + ic('reglage', 20) + 'Réglages</button></div>';
+    return o;
+  }
+  function factCard(photo) {
+    const n = BIENFAITS.length, f = BIENFAITS[((SL.diffDays('2026-01-01', today) + (sel.fact || 0)) % n + n) % n];
+    const lien = f.u ? '<a class="btn inv" href="' + f.u + '" target="_blank" rel="noopener">Lire l\'étude</a>' : f.f ? '<button class="btn inv" data-a="fiche" data-id="' + f.f + '">En savoir plus</button>' : '';
+    const suite = '<div class="row">' + lien + '<span class="grow"></span><button class="btn ghost s" data-a="factNext"' + (photo ? ' style="color:#fff"' : '') + '>Un autre</button></div>';
+    return photo ? '<div class="hero" style="background-image:url(' + photo + ')"><div class="in" style="display:flex;flex-direction:column;gap:8px"><div><div class="xs b">Le savais-tu ?</div><div class="sb">' + esc(f.t) + '</div></div>' + suite + '</div></div>'
+      : '<div class="card warm"><div class="t">Le savais-tu ?</div><div class="sb s">' + esc(f.t) + '</div>' + suite + '</div>';
+  }
+  /* Accueil du profil Papa : les biberons, et un coup d'œil sur la journée de la maman. */
+  function vAccueilPapa() {
+    const h = now.getHours(), salut = h < 5 ? 'Bonne nuit' : h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir', x = C.x, fl = C.fl, bd = SL.bottlesDay(S, today), who = S.set.prenom || 'Maman', B = S.set.bebe;
+    const u = window.SLSync && window.SLSync.status().user, nom = u && u.nom ? u.nom.split(' ')[0] : 'Papa', exp = SL.waterExpected(S, hm), slots = slotsToday(), retardT = slots.find(z => !z.n && SL.min(z.c) + 45 < SL.min(hm));
+    let aide = 'Tout roule aujourd\'hui. Dis-lui qu\'elle assure : ça compte plus qu\'on ne croit.';
+    if (x.water < exp - C.goal / 8 && hm >= '08:30') aide = 'Elle est en retard sur son eau (' + SL.fmtL(x.water) + ' sur ' + SL.fmtL(C.goal) + '). Apporte-lui un grand verre sans rien dire, c\'est le meilleur rappel.';
+    else if (retardT) aide = 'Son tirage de ' + SL.fmtH(retardT.c) + ' n\'est pas encore noté. Prends ' + B + ' le temps qu\'elle tire, même dix minutes.';
+    else if (x.n >= S.set.tiragesReq) aide = 'Elle a fait tous ses tirages aujourd\'hui. Un mot gentil ce soir, et sa série continue.';
+    let o = '<div class="row">' + mascot(C.nuit ? 'dodo' : 'content', 56) + '<div class="grow"><h1>' + salut + ' ' + esc(nom) + '</h1><div class="s sb mut">Profil Papa · ' + esc(B) + ', ' + ageTxt(today) + '</div></div></div>';
+    o += '<div class="card acc"><div class="row"><div class="grow"><div class="s sb">Biberons du jour</div><div class="big">' + (bd.mat + bd.inf) + ' ml</div><div class="s sb">' + bd.liste.length + ' biberon' + (bd.liste.length > 1 ? 's' : '') + (bd.mat ? ' · dont ' + bd.mat + ' ml du lait de ' + esc(who) : '') + '</div></div></div><button class="btn inv big" data-a="bibForm">' + ic('plus', 20) + 'Noter un biberon</button></div>';
+    if (bd.liste.length) o += '<div class="card">' + bd.liste.slice().reverse().map(b => '<button class="li q" data-a="bibForm" data-id="' + b.id + '"><span class="s sb mut" style="width:48px">' + b.t + '</span><span class="grow b">' + b.ml + ' ml <span class="xs sb mut">' + (b.type === 'maternel' ? 'lait maternel' : 'lait infantile') + '</span></span>' + ic('crayon', 18) + '</button>').join('') + '</div>';
+    o += '<div class="card"><div class="row">' + bib(SL.jourPct(S, x), fl.cur >= 7, 44) + '<div class="grow"><div class="s sb mut">La journée de ' + esc(who) + '</div><div class="b">' + x.n + ' tirage' + (x.n > 1 ? 's' : '') + ' sur ' + S.set.tiragesReq + ' · ' + r(x.ml) + ' ml</div><div class="s sb mut">Eau : ' + SL.fmtL(x.water) + ' sur ' + SL.fmtL(C.goal) + ' · série de ' + fl.cur + ' jour' + (fl.cur > 1 ? 's' : '') + '</div></div></div><div class="card warm" style="padding:10px 12px;border-radius:16px"><div class="t">Comment l\'aider</div><div class="s sb">' + esc(aide) + '</div></div></div>';
+    o += factCard(null);
+    o += '<div class="g2"><button class="btn" data-a="growForm">' + ic('plus', 20) + 'Mesure</button><button class="btn" data-a="feedForm">Tétée de nuit</button></div>';
     o += '<div class="g3"><button class="btn" data-a="go" data-v="bible">' + ic('livre', 20) + 'Bible</button><button class="btn" data-a="go" data-v="idees">' + ic('ampoule', 20) + 'Idées</button><button class="btn" data-a="go" data-v="reglages">' + ic('reglage', 20) + 'Réglages</button></div>';
     return o;
   }
@@ -174,11 +201,12 @@
   function vEau() {
     const x = C.x, pct = Math.min(100, r(x.water / C.goal * 100)), reste = Math.max(0, C.goal - x.water), taken = Math.min(8, Math.floor(x.water / (C.goal / 8) + 0.001)), exp = SL.waterExpected(S, hm);
     let o = '<div class="row"><div class="grow"><h1>Ma gourde du jour</h1><div class="s sb mut">Objectif ' + SL.fmtL(C.goal) + ' : ton besoin + ' + S.set.marge + ' % de marge</div></div></div>';
-    o += '<div class="card"><div class="row" style="gap:20px"><div class="bottle"><div class="cap"></div><div class="body"><div class="fill" style="height:' + pct + '%"></div><div class="mark" style="bottom:' + Math.min(100, r(exp / C.goal * 100)) + '%"></div></div></div><div class="grow" style="display:flex;flex-direction:column;gap:6px"><div class="s sb mut">Déjà bu</div><div class="big" style="color:var(--eauInk)">' + SL.fmtL(x.water) + '</div><div class="sb mut">' + (reste ? 'Encore ' + reste + ' ml' : 'Objectif atteint, bravo') + '</div><div class="b" style="color:var(--eau)">' + taken + ' prises sur 8</div>' +
+    o += '<div class="card"><div class="row" style="gap:20px"><div class="bottle"><div class="cap"></div><div class="body"><div class="fill" style="height:' + pct + '%"></div><div class="mark" style="bottom:' + Math.min(100, r(exp / C.goal * 100)) + '%"></div></div></div><div class="grow" style="display:flex;flex-direction:column;gap:6px"><div class="s sb mut">Déjà bu</div><div class="big" style="color:var(--eauInk)">' + SL.fmtL(x.water) + '</div><div class="sb mut">' + (reste ? 'Encore ' + reste + ' ml' : 'Objectif atteint, bravo') + '</div><div class="b" style="color:var(--eau)">' + taken + ' prise' + (taken > 1 ? 's' : '') + ' sur 8</div>' +
       (x.water >= C.goal * S.set.eauPct / 100 ? '<div class="card ok s b" style="padding:8px 10px;border-radius:14px">Le chameau est repenti.</div>' : hm >= '08:30' && x.water < exp ? '<div class="s sb" style="color:var(--eauInk)">Le trait pointillé montre où tu devrais être à cette heure : ' + SL.fmtL(exp) + '.</div>' : '') + '</div></div></div>';
     o += '<div class="g3">' + [S.set.verre, 500, S.set.gourde, 1000, 1500].filter((v, i, a) => a.indexOf(v) === i).map(v => '<button class="btn eau big" data-a="eau" data-ml="' + v + '">+ ' + (v === S.set.gourde ? 'Gourde' : v >= 1000 ? SL.fmtL(v) : v + ' ml') + '</button>').join('') + '<button class="btn big" data-a="eauForm">Autre</button></div>';
+    o += '<div class="card"><div class="row"><div class="grow"><h2>À la paille</h2><div class="s sb mut">Une gorgée ≈ ' + S.set.gorgee + ' ml (réglable)</div></div><div class="b" id="gg_ml" style="color:var(--eau)">≈ ' + (5 * S.set.gorgee) + ' ml</div></div><div class="step"><button data-a="gg" data-n="-1" aria-label="Une gorgée de moins">−</button><input id="gg_n" type="number" inputmode="numeric" value="5" aria-label="Nombre de gorgées"><button data-a="gg" data-n="1" aria-label="Une gorgée de plus">+</button><button data-a="gg" data-n="5" aria-label="Cinq gorgées de plus" style="width:64px">+5</button></div><button class="btn eau big" data-a="ggAdd">Ajouter ces gorgées</button></div>';
     o += '<div class="card"><div class="s b mut">Mes 8 prises du jour</div><div style="display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px">' + SL.PRISES.map((t, i) => '<div style="display:flex;flex-direction:column;align-items:center;gap:4px"><div style="width:100%;height:10px;border-radius:999px;background:' + (i < taken ? 'var(--eau)' : 'var(--eauSoft)') + '"></div><div class="xs sb mut">' + Number(t.slice(0, 2)) + ' h</div></div>').join('') + '</div></div>';
-    o += '<div class="card"><div class="row"><h2 class="grow">Ce que j\'ai noté aujourd\'hui</h2>' + (x.wn.length ? '<button class="btn ghost s" data-a="eauUndo">Annuler le dernier</button>' : '') + '</div>' + (x.wn.length ? x.wn.slice().sort((a, b) => a.t < b.t ? 1 : -1).map(w => '<button class="li q" data-a="eauForm" data-id="' + w.id + '"><span class="s sb mut" style="width:48px">' + w.t + '</span><span class="grow b">' + w.ml + ' ml</span>' + ic('crayon', 18) + '</button>').join('') : '<div class="mut sb">Rien encore. Touche un bouton à chaque fois que tu bois : un verre, une gourde, ou la quantité que tu veux.</div>') + '</div>';
+    o += '<div class="card"><div class="row"><h2 class="grow">Ce que j\'ai noté aujourd\'hui</h2>' + (x.wn.length ? '<button class="btn ghost s" data-a="eauUndo">Annuler le dernier</button>' : '') + '</div>' + (x.wn.length ? x.wn.slice().sort((a, b) => a.t < b.t ? 1 : -1).map(w => '<button class="li q" data-a="eauForm" data-id="' + w.id + '"><span class="s sb mut" style="width:48px">' + w.t + '</span><span class="grow b">' + w.ml + ' ml' + (w.gg ? ' <span class="xs sb mut">' + w.gg + ' gorgée' + (w.gg > 1 ? 's' : '') + '</span>' : '') + '</span>' + ic('crayon', 18) + '</button>').join('') : '<div class="mut sb">Rien encore. Touche un bouton à chaque fois que tu bois : un verre, une gourde, ou la quantité que tu veux.</div>') + '</div>';
     const days = []; for (let i = 6; i >= 0; i--) { const d = SL.addDays(today, -i); days.push({ d, w: SL.day(D, d).water }); }
     o += '<div class="card"><h2>Mes 7 derniers jours</h2><div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-items:end;height:110px">' + days.map(z => '<div style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%"><div class="xs b">' + (z.w ? (z.w / 1000).toFixed(1).replace('.', ',') : '') + '</div><div style="width:100%;border-radius:6px 6px 2px 2px;background:' + (z.w >= C.goal * S.set.eauPct / 100 ? 'var(--eau)' : 'var(--eauFill)') + ';height:' + Math.max(2, Math.min(70, r(z.w / C.goal * 70))) + 'px"></div><div class="xs sb mut">' + SL.parse(z.d).toLocaleDateString('fr-FR', { weekday: 'narrow' }) + '</div></div>').join('') + '</div><div class="xs sb mut">En litres. Les jours où l\'objectif est atteint sont en couleur pleine.</div><button class="btn inv" data-a="fiche" data-id="eau">Pourquoi boire, vraiment ?</button></div>';
     return o;
@@ -242,31 +270,46 @@
   const TYPES = { idee: 'Idée', bug: 'Bug', question: 'Question' };
   function vIdees() {
     let o = '<div class="row"><button class="ib" data-a="go" data-v="accueil" aria-label="Retour">' + ic('retour') + '</button><div class="grow"><h1>Boîte à idées</h1><div class="s sb mut">Une idée, un bug, une question : note-le ici</div></div></div><button class="btn pri big" data-a="ideeForm">' + ic('plus', 20) + 'Nouveau message</button>';
-    o += S.ideas.length ? S.ideas.slice().reverse().map(i => '<div class="card"><div class="row"><span class="chip pts">' + TYPES[i.type] + '</span><span class="grow xs sb mut">' + fmtDate(i.d) + ' à ' + i.t + (i.envoye ? ' · envoyé' : '') + '</span></div><div class="sb" style="white-space:pre-wrap">' + esc(i.txt) + '</div>' + (PH['idee:' + i.id] ? '<img src="' + PH['idee:' + i.id] + '" alt="Capture jointe" style="max-width:100%;border-radius:14px">' : '') + '<div class="g2"><button class="btn pri" data-a="ideeSend" data-id="' + i.id + '">' + ic('partage', 18) + 'Envoyer</button><button class="btn" data-a="ideeDel" data-id="' + i.id + '">' + ic('poubelle', 18) + 'Supprimer</button></div></div>').join('') : '<div class="card mut sb">Rien pour l\'instant. Dès que quelque chose te gêne ou te manque dans l\'appli, écris-le ici avec une capture d\'écran : il sera corrigé.</div>';
+    o += S.ideas.length ? S.ideas.slice().reverse().map(i => '<div class="card"><div class="row"><span class="chip pts">' + TYPES[i.type] + '</span><span class="grow xs sb mut">' + (i.de ? (i.de === 'papa' ? 'Papa' : 'Maman') + ' · ' : '') + fmtDate(i.d) + ' à ' + i.t + '</span></div><div class="sb" style="white-space:pre-wrap">' + esc(i.txt) + '</div>' + (PH['idee:' + i.id] ? '<img src="' + PH['idee:' + i.id] + '" alt="Capture jointe" style="max-width:100%;border-radius:14px">' : '') + '<div class="g2"><button class="btn pri" data-a="ideeSend" data-id="' + i.id + '">' + ic('partage', 18) + 'Envoyer</button><button class="btn" data-a="ideeDel" data-id="' + i.id + '">' + ic('poubelle', 18) + 'Supprimer</button></div></div>').join('') : '<div class="card mut sb">Rien pour l\'instant. Dès que quelque chose te gêne ou te manque dans l\'appli, écris-le ici avec une capture d\'écran : il sera corrigé.</div>';
     return o;
   }
   function vReglages() {
     const s = S.set, f = (l, id, v, t, x) => '<label class="f">' + l + '<input id="' + id + '" type="' + (t || 'text') + '" value="' + esc(v) + '" ' + (x || '') + '></label>';
     let o = '<div class="row"><button class="ib" data-a="go" data-v="accueil" aria-label="Retour">' + ic('retour') + '</button><h1 class="grow">Réglages</h1></div>';
     o += '<div class="card"><h2>Nous</h2><div class="g2">' + f('Prénom de la maman', 's_prenom', s.prenom) + f('Prénom du bébé', 's_bebe', s.bebe) + f('Date de naissance', 's_naissance', s.naissance, 'date') + f('Ton poids (kg)', 's_poids', s.poids, 'number', 'inputmode="numeric"') + '</div><label class="row sb"><input type="checkbox" id="s_reduc" style="width:24px;min-height:24px"' + (s.reduction ? ' checked' : '') + '><span class="grow">J\'ai eu une réduction ou une chirurgie mammaire<br><span class="xs mut">Les conseils et les messages en tiennent compte.</span></span></label></div>';
-    o += '<div class="card"><h2>Eau</h2><div class="g3">' + f('Marge (%)', 's_marge', s.marge, 'number', 'inputmode="numeric" min="0" max="30"') + f('Verre (ml)', 's_verre', s.verre, 'number', 'inputmode="numeric"') + f('Gourde (ml)', 's_gourde', s.gourde, 'number', 'inputmode="numeric"') + '</div><div class="s sb mut">Objectif actuel : ' + SL.fmtL(C.goal) + ' par jour (besoin ' + SL.fmtL(SL.waterBase(S)) + ' + marge).</div></div>';
+    o += '<div class="card"><h2>Eau</h2><div class="g3">' + f('Marge (%)', 's_marge', s.marge, 'number', 'inputmode="numeric" min="0" max="30"') + f('Verre (ml)', 's_verre', s.verre, 'number', 'inputmode="numeric"') + f('Gourde (ml)', 's_gourde', s.gourde, 'number', 'inputmode="numeric"') + '</div><div class="g2">' + f('Une gorgée (ml)', 's_gorgee', s.gorgee, 'number', 'inputmode="numeric"') + f('Ou : gorgées pour vider la gourde', 's_ggcal', '', 'number', 'inputmode="numeric" placeholder="pour calibrer"') + '</div><div class="s sb mut">Objectif actuel : ' + SL.fmtL(C.goal) + ' par jour (besoin ' + SL.fmtL(SL.waterBase(S)) + ' + marge).</div></div>';
     o += '<div class="card"><h2>Tirages</h2>' + f('Mes horaires de tirage (séparés par des virgules)', 's_creneaux', s.creneaux.join(', ')) + '<div class="g3">' + f('Tirages pour valider un jour', 's_req', s.tiragesReq, 'number', 'inputmode="numeric" min="1" max="10"') + f('Durée visée (min)', 's_duree', s.dureeCible, 'number', 'inputmode="numeric"') + f('Premier tirage avant', 's_premier', s.premierAvant, 'time') + '</div><button class="btn" data-a="pieces">J\'ai vérifié ou changé les pièces du tire-lait' + (S.pieces ? ' (dernière fois : ' + fmtDate(S.pieces) + ')' : '') + '</button></div>';
     o += '<div class="card"><h2>Apparence</h2><label class="f">Thème<select id="s_theme">' + [['soleil', 'Automatique : Nuit bleue du coucher au lever du soleil'], ['horaires', 'Automatique : Nuit bleue de 20 h à 7 h'], ['douceur', 'Toujours Douceur'], ['nuit', 'Toujours Nuit bleue']].map(a => '<option value="' + a[0] + '"' + (s.theme === a[0] ? ' selected' : '') + '>' + a[1] + '</option>').join('') + '</select></label>' +
       '<div class="s b mut">Photos de fond (accueil) : ' + S.photos.length + ' sur 6</div><div class="g3">' + S.photos.map(id => '<button data-a="photoDel" data-id="' + id + '" aria-label="Retirer cette photo" style="position:relative"><img src="' + (PH['photo:' + id] || '') + '" alt="" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:14px"></button>').join('') + '</div><label class="btn">' + ic('photo', 20) + 'Ajouter une photo de fond<input type="file" accept="image/*" id="f_photo" hidden></label>' +
       '<div class="s b mut">Le visage de ' + esc(s.bebe) + ' à la place du petit dessin</div><div class="g3">' + [['jour', 'Réveillé'], ['nuit', 'Endormi'], ['fete', 'Grand sourire']].map(a => '<label class="btn" style="flex-direction:column;padding:10px;border-radius:18px;min-height:96px">' + (PH['face:' + a[0]] ? '<img src="' + PH['face:' + a[0]] + '" alt="" width="48" height="48" style="border-radius:999px;object-fit:cover">' : ic('photo', 28)) + '<span class="xs">' + a[1] + '</span><input type="file" accept="image/*" data-face="' + a[0] + '" hidden></label>').join('') + '</div>' + (Object.keys(S.faces).length ? '<button class="btn ghost s" data-a="faceDel">Revenir au petit dessin</button>' : '') + '<div class="xs sb mut">Les photos restent uniquement sur ce téléphone.</div></div>';
     o += '<div class="card"><h2>Mes données</h2><label class="btn pri">Importer un fichier (historique Baby Tracker ou sauvegarde)<input type="file" accept=".json,application/json" id="f_import" hidden></label><button class="btn" data-a="export">Exporter une sauvegarde</button><div class="xs sb mut">' + S.pumps.length + ' tirages, ' + S.feeds.length + ' tétées, ' + S.growth.length + ' mesures, ' + S.water.length + ' prises d\'eau. Tout est enregistré sur ce téléphone, rien n\'est envoyé sur Internet.</div></div>';
+    o += syncCard();
     o += '<div class="card"><h2>Home Assistant</h2><div class="s sb mut">Pour les rappels sur le téléphone et les enceintes de la maison. À activer une fois la partie maison installée.</div>' + f('Adresse', 's_haurl', s.ha.url, 'url', 'placeholder="https://..."') + f('Jeton d\'accès', 's_hatoken', s.ha.token, 'password') + '<label class="row sb"><input type="checkbox" id="s_haon" style="width:24px;min-height:24px"' + (s.ha.on ? ' checked' : '') + '> Liaison activée</label><button class="btn" data-a="haTest">Tester la liaison</button></div>';
     o += '<button class="btn pri big" data-a="saveSet">Enregistrer les réglages</button><div class="xs sb mut" style="text-align:center">Le Saint Lait, version ' + VERSION + '</div>';
     return o;
   }
 
+  function syncCard() {
+    const y = window.SLSync, st = y ? y.status() : null;
+    if (!window.FB_CONFIG) return '';
+    let o = '<div class="card"><h2>Nos deux téléphones</h2>';
+    if (!y) return o + '<div class="s sb mut">La synchronisation se charge à la première ouverture avec Internet. Reviens ici dans un instant.</div></div>';
+    if (!st.user) return o + '<div class="s sb mut">Connecte-toi avec ton compte Google pour que tout ce que vous notez apparaisse sur vos deux téléphones.</div><button class="btn pri big" data-a="syncIn">Se connecter avec Google</button>' + (st.err ? '<div class="s b">Connexion impossible (' + esc(st.err) + ').</div>' : '') + '</div>';
+    const etat = st.etat === 'ok' ? 'Synchronisé' : st.etat === 'refuse' ? 'Cette adresse n\'est pas encore autorisée' : st.etat === 'erreur' ? 'Problème de synchronisation (' + esc(st.err || '') + ')' : 'Connexion en cours…';
+    o += '<div class="row"><div class="grow"><div class="b" id="syncEtat">' + etat + '</div><div class="s sb mut">' + esc(st.user.email) + '</div></div><button class="btn ghost s" data-a="syncOut">Se déconnecter</button></div>';
+    if (st.etat === 'refuse') o += '<div class="card warm s sb" style="padding:10px 12px;border-radius:16px">Demande au papa d\'ajouter cette adresse dans ses Réglages, rubrique « Nos deux téléphones », puis reviens ici.</div>';
+    o += '<label class="f">Ce téléphone est celui de<select id="s_profil" data-chg="profil"><option value="maman"' + (S.profil === 'maman' ? ' selected' : '') + '>Maman (tirages, eau, récompenses)</option><option value="papa"' + (S.profil === 'papa' ? ' selected' : '') + '>Papa (biberons, mesures)</option></select></label>';
+    if (st.etat === 'ok') o += '<label class="f">Autoriser une autre adresse Gmail (seul le propriétaire le peut)<input id="s_allow" type="email" placeholder="prenom.nom@gmail.com"></label><button class="btn" data-a="syncAllow">Autoriser cette adresse</button>';
+    return o + '</div>';
+  }
   const VIEWS = { accueil: vAccueil, tirages: vTirages, eau: vEau, leo: vLeo, trophees: vTrophees, bible: vBible, fiche: vFiche, idees: vIdees, reglages: vReglages };
-  const TABS = [['accueil', 'maison', 'Accueil'], ['tirages', 'biberon', 'Tirages'], ['eau', 'goutte', 'Eau'], ['leo', 'bebe', ''], ['trophees', 'medaille', 'Trophées']];
+  const TABS_ALL = [['accueil', 'maison', 'Accueil'], ['tirages', 'biberon', 'Tirages'], ['eau', 'goutte', 'Eau'], ['leo', 'bebe', ''], ['trophees', 'medaille', 'Trophées']];
   function render() {
     document.body.classList.toggle('nuit', C.nuit);
     document.documentElement.style.setProperty('--bar', C.nuit ? '#6C8BC9' : '#9F86DC');
     const mt = document.querySelector('meta[name=theme-color]'); if (mt) mt.content = C.nuit ? '#0F1B33' : '#F5F0FB';
     $('#view').innerHTML = (VIEWS[view] || vAccueil)();
+    const TABS = S.profil === 'papa' ? TABS_ALL.filter(t => t[0] !== 'eau') : TABS_ALL; $('#nav').style.gridTemplateColumns = 'repeat(' + TABS.length + ',minmax(0,1fr))';
     $('#nav').innerHTML = TABS.map(t => '<button class="' + (view === t[0] ? 'on' : '') + '" data-a="go" data-v="' + t[0] + '"' + (view === t[0] ? ' aria-current="page"' : '') + '>' + ic(t[1]) + esc(t[2] || S.set.bebe) + '</button>').join('');
   }
   function go(v, a) { if (view !== 'fiche') go.prev = view; view = v; arg = a || null; compute(); render(); window.scrollTo(0, 0); }
@@ -311,12 +354,12 @@
   }
   /* L'eau ne se laisse pas oublier : si elle est en retard, l'appli pose la question (toutes les 30 min au plus). */
   function eauAsk(force) {
-    if (sheetKind || S.chrono) return; compute();
+    if (sheetKind || S.chrono || S.profil === 'papa') return; compute();
     const x = C.x, exp = SL.waterExpected(S, hm), late = x.water < exp - C.goal / 8;
     if (!force && (!late || hm < '08:30' || hm >= '22:30' || Date.now() - (S.seen.eauAsk || 0) < 30 * 60000)) return;
     S.seen.eauAsk = Date.now(); persist();
     const last = x.wn.length ? x.wn.slice().sort((a, b) => a.t < b.t ? 1 : -1)[0].t : null;
-    sheet('<div class="card" style="align-items:center;text-align:center">' + mascot('soif', 96) + '<h1>Et ton eau ?</h1><div class="sb">' + (last ? 'Ta dernière prise notée date de ' + SL.fmtH(last) + '.' : 'Tu n\'as encore rien noté aujourd\'hui.') + ' Tu en es à ' + SL.fmtL(x.water) + ', et à cette heure-ci tu devrais approcher ' + SL.fmtL(exp) + '.</div><div class="b">Combien as-tu bu depuis ?</div></div><div class="g2"><button class="btn eau big" data-a="eau" data-ml="' + S.set.verre + '">Un verre (' + S.set.verre + ' ml)</button><button class="btn eau big" data-a="eau" data-ml="500">500 ml</button><button class="btn eau big" data-a="eau" data-ml="' + S.set.gourde + '">Une gourde</button><button class="btn big" data-a="eauForm">Autre quantité</button></div><button class="btn pri big" data-a="eauLater">Rien encore : je bois maintenant</button>' + (C.fl.base > 0 ? '<div class="xs sb mut" style="text-align:center">Ta série de ' + C.fl.base + ' jour' + (C.fl.base > 1 ? 's' : '') + ' compte sur toi.</div>' : ''), 'eauask');
+    sheet('<div class="card" style="align-items:center;text-align:center">' + mascot('soif', 96) + '<h1>Et ton eau ?</h1><div class="sb">' + (last ? 'Ta dernière prise notée date de ' + SL.fmtH(last) + '.' : 'Tu n\'as encore rien noté aujourd\'hui.') + ' Tu en es à ' + SL.fmtL(x.water) + ', et à cette heure-ci tu devrais approcher ' + SL.fmtL(exp) + '.</div><div class="b">Combien as-tu bu depuis ?</div></div><div class="g2"><button class="btn eau big" data-a="eau" data-ml="' + S.set.verre + '">Un verre (' + S.set.verre + ' ml)</button><button class="btn eau big" data-a="eau" data-ml="500">500 ml</button><button class="btn eau big" data-a="eau" data-ml="' + S.set.gourde + '">Une gourde</button><button class="btn big" data-a="eauForm">Autre quantité</button></div><div class="card" style="align-items:center"><div class="s b mut">Ou en gorgées à la paille <span id="gg_ml">≈ ' + (5 * S.set.gorgee) + ' ml</span></div><div class="step"><button data-a="gg" data-n="-1" aria-label="Une gorgée de moins">−</button><input id="gg_n" type="number" inputmode="numeric" value="5" aria-label="Nombre de gorgées"><button data-a="gg" data-n="1" aria-label="Une gorgée de plus">+</button><button data-a="gg" data-n="5" style="width:64px" aria-label="Cinq gorgées de plus">+5</button></div><button class="btn eau" data-a="ggAdd">Ajouter ces gorgées</button></div><button class="btn pri big" data-a="eauLater">Rien encore : je bois maintenant</button>' + (C.fl.base > 0 ? '<div class="xs sb mut" style="text-align:center">Ta série de ' + C.fl.base + ' jour' + (C.fl.base > 1 ? 's' : '') + ' compte sur toi.</div>' : ''), 'eauask');
   }
   function fete(kind, list) {
     confetti(); let h = '';
@@ -331,14 +374,15 @@
   function readImg(file, max, cb) { const fr = new FileReader(); fr.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = r(im.width * k); c.height = r(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); cb(c.toDataURL('image/jpeg', 0.82)); }; im.onerror = () => toast('Image illisible.'); im.src = fr.result; }; fr.readAsDataURL(file); }
   let ideeImg = null;
   document.addEventListener('change', e => {
-    const t = e.target, f = t.files && t.files[0]; if (!f) return;
+    const t = e.target; if (t.dataset && t.dataset.chg === 'profil') { S.profil = t.value; saveLocal(); view = 'accueil'; compute(); render(); toast(S.profil === 'papa' ? 'Profil Papa activé' : 'Profil Maman activé'); return; }
+    const f = t.files && t.files[0]; if (!f) return;
     if (t.id === 'f_photo') { if (S.photos.length >= 6) return toast('6 photos maximum : retire-en une d\'abord.'); readImg(f, 1100, u => { const id = SL.uid(); PH['photo:' + id] = u; idb.set('photo:' + id, u); S.photos.push(id); persist(); render(); toast('Photo ajoutée'); }); }
     else if (t.dataset.face && /gif|webp/.test(f.type) && f.size < 3e6) { const fr = new FileReader(); fr.onload = () => { PH['face:' + t.dataset.face] = fr.result; idb.set('face:' + t.dataset.face, fr.result); S.faces[t.dataset.face] = 1; persist(); render(); toast('Visage animé enregistré'); }; fr.readAsDataURL(f); }
     else if (t.dataset.face) readImg(f, 320, u => { PH['face:' + t.dataset.face] = u; idb.set('face:' + t.dataset.face, u); S.faces[t.dataset.face] = 1; persist(); render(); toast('Visage enregistré'); });
     else if (t.id === 'i_img') readImg(f, 1280, u => { ideeImg = u; const l = $('#i_lab'); if (l) l.textContent = 'Capture jointe'; });
     else if (t.id === 'f_import') { const fr = new FileReader(); fr.onload = () => { try { const d = JSON.parse(fr.result); if (d.format === 'saint-lait-import') { const res = SL.importData(S, d); settle(); render(); toast(res.pumps + ' tirages, ' + res.feeds + ' tétées et ' + res.growth + ' mesures importés'); } else if (d.v && d.set && d.pumps) { S = d; load.fix(); settle(); render(); toast('Sauvegarde restaurée'); } else toast('Ce fichier n\'est pas reconnu.'); } catch (err) { toast('Fichier illisible.'); } }; fr.readAsText(f); }
   });
-  load.fix = () => { const def = SL.defaults(today); for (const k in def) if (S[k] === undefined) S[k] = def[k]; for (const k in def.set) if (S.set[k] === undefined) S.set[k] = def.set[k]; S.photos = S.photos || []; S.faces = S.faces || {}; };
+  load.fix = () => { const def = SL.defaults(today); for (const k in def) if (S[k] === undefined) S[k] = def[k]; for (const k in def.set) if (S.set[k] === undefined) S.set[k] = def.set[k]; S.photos = S.photos || []; S.faces = S.faces || {}; S.sync = { last: 0, h: {}, init: false, mh: null }; S.profil = S.profil || 'maman'; SL.migrateIds(S); };
   function download(name, text) { try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); toast('Sauvegarde téléchargée'); } catch (e) { toast('Le téléchargement est bloqué ici.'); } }
   async function ideeSend(i) {
     const txt = 'Le Saint Lait v' + VERSION + ' · ' + TYPES[i.type] + ' du ' + i.d + ' à ' + i.t + '\n\n' + i.txt, img = PH['idee:' + i.id];
@@ -359,6 +403,13 @@
   /* ---------- Actions ---------- */
   const A = {
     go: d => go(d.v), back: () => go(go.prev && go.prev !== 'fiche' ? go.prev : 'bible'), fiche: d => { closeSheet(); go('fiche', d.id); }, close: () => { closeSheet(); compute(); render(); },
+    syncNon: () => { S.seen.syncNon = 1; saveLocal(); render(); },
+    factNext: () => { sel.fact = (sel.fact || 0) + 1; render(); },
+    syncIn: async () => { try { await window.SLSync.signIn(); } catch (e) { toast(e && e.code === 'auth/popup-blocked' ? 'La fenêtre Google a été bloquée : autorise les fenêtres pour cette page.' : 'Connexion annulée ou impossible.'); } },
+    syncOut: async () => { await window.SLSync.signOut(); S.sync = { last: 0, h: {}, init: false, mh: null }; saveLocal(); render(); toast('Déconnecté. Tes données restent sur ce téléphone.'); },
+    syncAllow: async () => { const e = val('s_allow').trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(e)) return toast('Écris une adresse e-mail complète.'); try { await window.SLSync.allow(e); toast(e + ' peut maintenant se connecter.'); $('#s_allow').value = ''; } catch (err) { toast('Seul le propriétaire de la base peut autoriser une adresse.'); } },
+    gg: d => { const root = sheetKind ? $('#sheetIn') : document, e = root.querySelector('#gg_n'); e.value = Math.max(1, (parseInt(e.value, 10) || 0) + Number(d.n)); const l = root.querySelector('#gg_ml'); if (l) l.textContent = '≈ ' + (e.value * S.set.gorgee) + ' ml'; },
+    ggAdd: () => { const n = Math.max(1, parseInt((sheetKind ? $('#sheetIn') : document).querySelector('#gg_n').value, 10) || 0), ml = r(n * S.set.gorgee); if (sheetKind === 'eauask') closeSheet(); S.water.push({ id: SL.uid(), d: today, t: hm, ml, gg: n }); commit('+' + n + ' gorgée' + (n > 1 ? 's' : '') + ' (' + ml + ' ml)'); },
     insNext: () => { sel.ins = ((sel.ins || 0) + 1) % Math.max(1, SL.insights(S, D, today, hm).length); render(); },
     bar: d => { sel.bar = d.d; render(); }, gp: d => { sel.gp = d.d; render(); }, gk: d => { sel.gk = d.k; sel.gp = null; render(); }, histMore: () => { sel.hist = (sel.hist || 7) + 14; render(); },
     stp: d => { const e = document.getElementById(d.id); e.value = Math.max(0, (parseFloat(e.value) || 0) + Number(d.n)); }, wset: d => { $('#w_ml').value = d.ml; },
@@ -400,7 +451,7 @@
     badge: d => { const b = SL.BADGES.find(z => z.id === d.id), ok = C.got[b.id]; sheet(head(esc(b.n)) + '<div class="card" style="align-items:center;text-align:center"><div class="badge' + (ok ? '' : ' off') + '"><span class="c" style="width:84px;height:84px">' + ic(b.i, 44) + '</span></div><div class="b">' + esc(b.d) + '</div><div class="s sb mut">' + (ok ? 'Gagné' + (S.badges[b.id] ? ' le ' + fmtDate(S.badges[b.id], true) : '') : 'Pas encore gagné. Il rapporte 50 biberons.') + '</div></div>'); },
     grades: () => sheet(head('Les grades du Saint Lait') + '<div class="card">' + SL.LEVELS.map((l, i) => '<div class="li"><span class="b" style="width:28px">' + (i + 1) + '</span><span class="grow ' + (i + 1 === C.lvl.i ? 'b' : 'sb') + '">' + esc(l.n) + (i + 1 === C.lvl.i ? ' · tu es ici' : '') + '</span><span class="xs sb mut">' + nb(l.p) + '</span></div>').join('') + '</div><div class="s sb mut">Tu gagnes des biberons à chaque tirage, chaque tétée, chaque verre d\'eau et chaque objectif.</div>'),
     ideeForm: () => { ideeImg = null; ideeForm(); },
-    ideeSave: () => { const txt = val('i_txt').trim(); if (!txt) return toast('Écris ton message d\'abord.'); const i = { id: SL.uid(), d: today, t: hm, type: val('i_type'), txt }; if (ideeImg) { PH['idee:' + i.id] = ideeImg; idb.set('idee:' + i.id, ideeImg); } S.ideas.push(i); ideeImg = null; closeSheet(); persist(); render(); toast('Message enregistré. Touche « Envoyer » pour le transmettre.'); },
+    ideeSave: () => { const txt = val('i_txt').trim(); if (!txt) return toast('Écris ton message d\'abord.'); const i = { id: SL.uid(), d: today, t: hm, type: val('i_type'), txt, de: S.profil }; if (ideeImg) { PH['idee:' + i.id] = ideeImg; idb.set('idee:' + i.id, ideeImg); } S.ideas.push(i); ideeImg = null; closeSheet(); persist(); render(); toast('Message enregistré. Touche « Envoyer » pour le transmettre.'); },
     ideeSend: d => ideeSend(S.ideas.find(i => i.id === d.id)), ideeDel: d => { S.ideas = S.ideas.filter(i => i.id !== d.id); idb.del('idee:' + d.id); delete PH['idee:' + d.id]; persist(); render(); },
     photoDel: d => { S.photos = S.photos.filter(i => i !== d.id); idb.del('photo:' + d.id); delete PH['photo:' + d.id]; persist(); render(); toast('Photo retirée'); },
     faceDel: () => { ['jour', 'nuit', 'fete'].forEach(k => { idb.del('face:' + k); delete PH['face:' + k]; }); S.faces = {}; persist(); render(); },
@@ -410,7 +461,7 @@
       const s = S.set, cr = val('s_creneaux').split(/[,;]/).map(x => x.trim().replace('h', ':').replace(/^(\d):/, '0$1:').replace(/:$/, ':00')).filter(x => /^\d{2}:\d{2}$/.test(x)).sort();
       if (!cr.length) return toast('Indique au moins un horaire de tirage, par exemple 10:00.');
       s.prenom = val('s_prenom').trim() || s.prenom; s.bebe = val('s_bebe').trim() || s.bebe; s.naissance = val('s_naissance') || s.naissance; s.poids = num('s_poids') || s.poids; s.marge = Math.max(0, Math.min(30, num('s_marge') == null ? s.marge : num('s_marge')));
-      s.verre = num('s_verre') || s.verre; s.gourde = num('s_gourde') || s.gourde; s.creneaux = cr; s.tiragesReq = Math.max(1, r(num('s_req') || cr.length)); s.dureeCible = num('s_duree') || s.dureeCible; s.premierAvant = val('s_premier') || s.premierAvant; s.theme = val('s_theme'); s.reduction = $('#s_reduc').checked;
+      s.verre = num('s_verre') || s.verre; s.gourde = num('s_gourde') || s.gourde; s.gorgee = Math.max(5, Math.min(80, r(num('s_ggcal') ? s.gourde / num('s_ggcal') : (num('s_gorgee') || s.gorgee)))); s.creneaux = cr; s.tiragesReq = Math.max(1, r(num('s_req') || cr.length)); s.dureeCible = num('s_duree') || s.dureeCible; s.premierAvant = val('s_premier') || s.premierAvant; s.theme = val('s_theme'); s.reduction = $('#s_reduc').checked;
       s.ha = { url: val('s_haurl').trim(), token: val('s_hatoken').trim(), on: $('#s_haon').checked }; commit('Réglages enregistrés');
     },
     haTest: async () => { A.saveSet(); try { await ha('/api/'); toast('Liaison réussie avec Home Assistant'); } catch (e) { toast('Pas de réponse de Home Assistant (' + e.message + ').'); } }
@@ -429,8 +480,14 @@
     }, 1000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { haPull(); if (!sheetKind) { compute(); render(); eauAsk(); } } });
     haPull(); setTimeout(eauAsk, 1500);
+    if (window.FB_CONFIG) import('./sync.js').then(m => m.start({
+      getS: () => S, save: saveLocal,
+      onStatus: () => { if (sheetKind || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) return; if (view === 'reglages' || view === 'accueil') render(); },
+      onRemote: n => { if (!n) return; compute(); for (const id in C.got) if (!S.badges[id]) S.badges[id] = today; S.seen.lvl = Math.max(S.seen.lvl || 0, C.lvl.i); saveLocal(); if (!sheetKind && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) render(); }
+    })).catch(() => {});
+    try { if ('serviceWorker' in navigator) { let fait = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!fait && !sheetKind) { fait = true; location.reload(); } }); } } catch (e) {}
     try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
   }
-  window.SaintLait = { get state() { return S; }, restart: start, eauAsk };
+  window.SaintLait = { get state() { return S; }, eauAsk, refresh: () => { compute(); render(); } };
   start();
 })();

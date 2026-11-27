@@ -25,9 +25,9 @@
 
   SL.defaults = today => ({
     v: 1, start: today, etape: 1, pumps: [], feeds: [], water: [], growth: [], bottles: [], daySplit: {},
-    checks: {}, badges: {}, ideas: [], pieces: null, chrono: null, seen: {},
+    checks: {}, badges: {}, ideas: [], pieces: null, chrono: null, seen: {}, profil: 'maman', sync: { last: 0, h: {}, init: false, mh: null },
     set: {
-      prenom: '', bebe: 'Bébé', naissance: today, poids: 70, reduction: false, marge: 15, gourde: 750, verre: 250,
+      prenom: '', bebe: 'Bébé', naissance: today, poids: 70, reduction: false, marge: 15, gourde: 750, verre: 250, gorgee: 20,
       creneaux: ['10:00', '13:30', '17:00', '21:00'], tiragesReq: 4, eauPct: 90, theme: 'soleil', lat: 48.95, lon: 3.13,
       dureeCible: 20, premierAvant: '09:00', ha: { on: false, url: '', token: '' }
     }
@@ -325,18 +325,59 @@
   };
 
   /* ---------- Import (fichier préparé depuis l'export Baby Tracker, ou sauvegarde) ---------- */
+  /* Identifiant stable d'un enregistrement importé : le même sur tous les téléphones, pour éviter les doublons. */
+  SL.impId = (k, r, n) => 'i' + k + r.d.replace(/-/g, '') + (r.t ? r.t.replace(':', '') : '') + (k === 'b' ? (r.type || 'x')[0] : '') + (n ? '-' + n : '');
+  SL.migrateIds = S => {
+    let n = 0;
+    for (const k of ['p', 'f', 'b', 'g']) { const seen = {}; for (const r of S[SL.KINDS[k]]) { if (k !== 'g' && !r.imp && r.id) continue; const base = SL.impId(k, r, 0), c = seen[base] = (seen[base] || 0) + 1, id = SL.impId(k, r, c - 1); if (r.id !== id) { r.id = id; n++; } } }
+    return n;
+  };
   SL.importData = (S, data) => {
     const res = { pumps: 0, feeds: 0, growth: 0 };
-    const kp = new Set(S.pumps.map(p => p.d + p.t)), kf = new Set(S.feeds.map(f => f.d + f.t)), kg = new Set(S.growth.map(x => x.d));
-    for (const p of data.pumps || []) if (!kp.has(p.d + p.t)) { S.pumps.push({ id: SL.uid(), d: p.d, t: p.t, ml: p.ml, g: p.g == null ? null : p.g, dr: p.dr == null ? null : p.dr, min: p.min || null, imp: 1 }); res.pumps++; }
-    for (const f of data.feeds || []) if (!kf.has(f.d + f.t)) { S.feeds.push({ id: SL.uid(), d: f.d, t: f.t, min: f.min || null, cote: f.cote || null, refus: !!f.refus, imp: 1 }); res.feeds++; }
-    for (const x of data.growth || []) if (!kg.has(x.d)) { kg.add(x.d); S.growth.push({ id: SL.uid(), d: x.d, kg: x.kg || null, cm: x.cm || null, pc: x.pc || null }); res.growth++; }
+    const add = (k, list, make, key) => { const ids = new Set(S[SL.KINDS[k]].map(r => r.id)), seen = {}; let n = 0; for (const r of list || []) { const base = SL.impId(k, r, 0), c = seen[base] = (seen[base] || 0) + 1, id = SL.impId(k, r, c - 1); if (ids.has(id)) continue; const rec = make(r); rec.id = id; rec.imp = 1; S[SL.KINDS[k]].push(rec); n++; } return n; };
+    res.pumps = add('p', data.pumps, p => ({ d: p.d, t: p.t, ml: p.ml, g: p.g == null ? null : p.g, dr: p.dr == null ? null : p.dr, min: p.min || null }));
+    res.feeds = add('f', data.feeds, f => ({ d: f.d, t: f.t, min: f.min || null, cote: f.cote || null, refus: !!f.refus }));
+    add('b', data.bottles, b => ({ d: b.d, t: b.t, type: b.type, ml: b.ml }));
+    const gd = new Set(S.growth.map(x => x.d));
+    for (const x of data.growth || []) if (!gd.has(x.d)) { gd.add(x.d); S.growth.push({ id: SL.impId('g', x, 0), imp: 1, d: x.d, kg: x.kg || null, cm: x.cm || null, pc: x.pc || null }); res.growth++; }
     Object.assign(S.daySplit, data.daySplit || {});
-    const kb = new Set(S.bottles.map(b => b.d + b.t + b.type));
-    for (const b of data.bottles || []) if (!kb.has(b.d + b.t + b.type)) { S.bottles.push({ id: SL.uid(), d: b.d, t: b.t, type: b.type, ml: b.ml, imp: 1 }); }
     if (data.set) for (const k in data.set) S.set[k] = data.set[k];
     S.growth.sort((a, b) => a.d < b.d ? -1 : 1);
     return res;
+  };
+
+  /* ---------- Synchronisation entre téléphones (calculs purs, testables sans réseau) ---------- */
+  SL.KINDS = { p: 'pumps', f: 'feeds', w: 'water', g: 'growth', b: 'bottles', i: 'ideas' };
+  SL.SHARED = ['prenom', 'bebe', 'naissance', 'poids', 'reduction', 'marge', 'gourde', 'verre', 'gorgee', 'creneaux', 'tiragesReq', 'eauPct', 'dureeCible', 'premierAvant'];
+  SL.hash = o => { const s = typeof o === 'string' ? o : JSON.stringify(o, Object.keys(o).sort()); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+  const clean = r => { const o = JSON.parse(JSON.stringify(r)); delete o.id; return o; };
+  /* Ce qui a changé sur ce téléphone depuis le dernier envoi. */
+  SL.syncDiff = S => {
+    const sets = [], here = new Set();
+    for (const k in SL.KINDS) for (const r of S[SL.KINDS[k]]) { if (!r.id) r.id = SL.uid(); here.add(r.id); const d = clean(r), h = SL.hash(d); if (S.sync.h[r.id] !== h) sets.push({ id: r.id, k, d, h }); }
+    return { sets, dels: Object.keys(S.sync.h).filter(id => !here.has(id)) };
+  };
+  SL.syncMark = (S, sets, dels) => { for (const r of sets) S.sync.h[r.id] = r.h; for (const id of dels) delete S.sync.h[id]; };
+  /* Applique ce qui vient de l'autre téléphone. Renvoie le nombre de changements réels. */
+  SL.syncApply = (S, docs) => {
+    let n = 0;
+    for (const doc of docs) {
+      if (doc.x) { for (const k in SL.KINDS) { const a = S[SL.KINDS[k]], i = a.findIndex(r => r.id === doc.id); if (i >= 0) { a.splice(i, 1); n++; } } delete S.sync.h[doc.id]; continue; }
+      const name = SL.KINDS[doc.k]; if (!name || !doc.d) continue;
+      const a = S[name], h = SL.hash(doc.d), i = a.findIndex(r => r.id === doc.id), rec = Object.assign({ id: doc.id }, doc.d);
+      if (i < 0) { a.push(rec); n++; } else if (SL.hash(clean(a[i])) !== h) { a[i] = rec; n++; }
+      S.sync.h[doc.id] = h;
+    }
+    if (n) S.growth.sort((a, b) => a.d < b.d ? -1 : 1);
+    return n;
+  };
+  /* Réglages et progression partagés entre les deux téléphones (le thème, le profil et les photos restent propres à chacun). */
+  SL.metaOf = S => { const set = {}; for (const k of SL.SHARED) set[k] = S.set[k]; return JSON.stringify({ set, start: S.start, etape: S.etape, etapeJour: S.etapeJour || null, pieces: S.pieces || null, checks: S.checks, daySplit: S.daySplit }); };
+  SL.metaApply = (S, json, fusion) => {
+    const m = JSON.parse(json);
+    if (fusion) { for (const d in S.checks) { m.checks[d] = Object.assign({}, S.checks[d], m.checks[d] || {}); } m.etape = Math.max(m.etape || 1, S.etape || 1); if (S.start < m.start && S.pumps.some(p => !p.imp)) m.start = S.start; }
+    for (const k of SL.SHARED) if (m.set && m.set[k] !== undefined) S.set[k] = m.set[k];
+    S.start = m.start || S.start; S.etape = m.etape || S.etape; S.etapeJour = m.etapeJour || S.etapeJour; S.pieces = m.pieces || S.pieces; S.checks = m.checks || S.checks; S.daySplit = Object.assign({}, S.daySplit, m.daySplit || {});
   };
 
   g.SL = SL;

@@ -1,18 +1,25 @@
 /* La Bible du lait : toutes les fiches sont dans l'appli (lisibles hors ligne). */
 (function (g) {
+  /* t : la phrase ; u : lien vers l'étude quand il y en a une ; f : fiche de la Bible à ouvrir sinon. */
   g.BIENFAITS = [
-    'Ton lait contient des anticorps vivants. Aucun lait en poudre ne sait faire ça.',
-    'Même en allaitement mixte, ton lait protège : chaque biberon de ton lait compte.',
-    'Les bébés qui reçoivent du lait maternel font moins d\'otites avant 2 ans. (The Lancet, 2016)',
-    'Moins de gastros et moins d\'infections respiratoires chez les bébés qui reçoivent du lait maternel. (The Lancet, 2016)',
-    'Chaque année d\'allaitement réduit d\'environ 4 % ton propre risque de cancer du sein. (The Lancet, 2016)',
-    'Allaiter protège aussi la maman contre le cancer de l\'ovaire. (The Lancet, 2016)',
-    'Ton lait change au fil de la journée et des mois : il est fabriqué sur mesure pour ton bébé.',
-    'Le lait du soir contient de la mélatonine, l\'hormone du sommeil.',
-    'Quand un bébé est malade, des chercheurs ont observé que le lait de sa mère s\'enrichit en globules blancs.',
-    'L\'OMS recommande le lait maternel jusqu\'à 2 ans et plus : chaque semaine gagnée est une victoire.',
-    'Tirer son lait en travaillant demande une organisation de championne. Tu le fais.',
-    'Ce n\'est pas la quantité qui fait une bonne maman. Mais ton lait, lui, fait du bien à chaque goutte.'
+    { t: 'Ton lait contient des anticorps vivants. Aucun lait en poudre ne sait faire ça.', f: 'mixte' },
+    { t: 'Même en allaitement mixte, ton lait protège : chaque biberon de ton lait compte.', f: 'mixte' },
+    { t: 'Les bébés qui reçoivent du lait maternel font moins d\'otites avant 2 ans. (The Lancet, 2016)', u: 'https://doi.org/10.1016/S0140-6736(15)01024-7' },
+    { t: 'Moins de gastros et moins d\'infections respiratoires chez les bébés qui reçoivent du lait maternel. (The Lancet, 2016)', u: 'https://doi.org/10.1016/S0140-6736(15)01024-7' },
+    { t: 'Chaque année d\'allaitement réduit d\'environ 4 % ton propre risque de cancer du sein. (The Lancet, 2016)', u: 'https://doi.org/10.1016/S0140-6736(15)01024-7' },
+    { t: 'Allaiter protège aussi la maman contre le cancer de l\'ovaire. (The Lancet, 2016)', u: 'https://doi.org/10.1016/S0140-6736(15)01024-7' },
+    { t: 'Comme les abeilles font leur miel fleur après fleur, ton corps fabrique ton lait goutte après goutte, rien que pour lui.', f: 'offre' },
+    { t: 'Ton lait change au fil de la journée et des mois : il est fabriqué sur mesure pour ton bébé.', f: 'offre' },
+    { t: 'Le lait du soir contient de la mélatonine, l\'hormone du sommeil : une berceuse à boire.', f: 'nuit' },
+    { t: 'Quand un bébé est malade, des chercheurs ont observé que le lait de sa mère s\'enrichit en globules blancs.', f: 'sources' },
+    { t: 'Masser tes seins pendant le tirage fait sortir plus de lait, et un lait plus riche. (Université de Stanford, 2009)', u: 'https://med.stanford.edu/news/all-news/2009/07/new-breast-pumping-approach-helps-preemies-moms-to-improve-milk-supply-says-packardstanford-study.html' },
+    { t: 'Ton lait de ce matin n\'est pas le même que celui de ce soir : ton corps ajuste la recette à chaque tirage.', f: 'offre' },
+    { t: 'Chaque tirage est une commande passée à ton corps pour demain. Tu es la cheffe de la plus petite laiterie du monde.', f: 'frequence' },
+    { t: 'L\'OMS recommande le lait maternel jusqu\'à 2 ans et plus : chaque semaine gagnée est une victoire.', f: 'sources' },
+    { t: 'Après une tétée ou un tirage, ton corps libère de l\'ocytocine, l\'hormone du lien et de l\'apaisement.', f: 'ejection' },
+    { t: 'Tirer son lait en travaillant demande une organisation de championne. Tu le fais.', f: 'travail' },
+    { t: 'Ce n\'est pas la quantité qui fait une bonne maman. Mais ton lait, lui, fait du bien à chaque goutte.', f: 'mixte' },
+    { t: 'Boire au-delà de sa soif n\'augmente pas le lait, mais bien boire te garde en forme pour le fabriquer. (Cochrane, 2014)', u: 'https://www.cochrane.org/evidence/CD008758_extra-fluids-breastfeeding-mothers-increasing-milk-production' }
   ];
   g.CATS = { prod: 'Faire plus de lait', tire: 'Bien tirer', sein: 'Au sein', maman: 'Prendre soin de toi', rassure: 'Se rassurer', pratique: 'Pratique' };
   g.BIBLE = [
