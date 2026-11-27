@@ -48,6 +48,19 @@
   };
   const EMPTY = { pumps: [], feeds: [], wn: [], water: 0, ml: 0, n: 0 };
   SL.day = (D, d) => D[d] || EMPTY;
+  /* Production : les 7 derniers jours (aujourd'hui compris, encore en cours) face aux mêmes jours une semaine plus tôt.
+     Les totaux ne comparent que les 6 journées terminées, pour ne pas pénaliser la journée en cours. */
+  SL.prodWeek = (S, today) => {
+    const ml = {}, n = {}, NOMS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'], LONG = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
+    for (const p of S.pumps) { ml[p.d] = (ml[p.d] || 0) + (p.ml || 0); n[p.d] = (n[p.d] || 0) + 1; }
+    const jours = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = SL.addDays(today, -i), dp = SL.addDays(d, -7), w = SL.parse(d).getDay();
+      jours.push({ d, lab: i ? NOMS[w] : 'auj.', nom: i ? LONG[w] : 'Aujourd\'hui', auj: !i, cur: Math.round(ml[d] || 0), prev: Math.round(ml[dp] || 0), nCur: n[d] || 0, nPrev: n[dp] || 0 });
+    }
+    const finis = jours.filter(j => !j.auj), sum = k => finis.reduce((a, j) => a + j[k], 0);
+    return { jours, sumCur: sum('cur'), sumPrev: sum('prev'), nCur: sum('nCur'), nPrev: sum('nPrev'), moyCur: Math.round(sum('cur') / 6), moyPrev: Math.round(sum('prev') / 6) };
+  };
 
   /* ---------- Flamme ---------- */
   SL.dayValid = (S, x) => !!x && x.n >= S.set.tiragesReq && x.water >= SL.waterGoal(S) * S.set.eauPct / 100;
@@ -284,8 +297,11 @@
     const eau7 = []; for (let i = 1; i <= 7; i++) { const d = SL.addDays(today, -i); if (d >= S.start) eau7.push(SL.day(D, d).water); }
     if (eau7.length >= 3 && SL.mean(eau7) < SL.waterGoal(S) * 0.75) add('eau', 'astuce', 58, 'Le chameau peut mieux faire', 'En moyenne ' + SL.fmtL(r(SL.mean(eau7) / 50) * 50) + ' par jour cette semaine, pour un objectif de ' + SL.fmtL(SL.waterGoal(S)) + '. L\'astuce qui marche : la gourde à côté du tire-lait, et un verre à chaque tirage.', 'eau');
     // 11. Pièces du tire-lait
-    const dp = S.pieces ? SL.diffDays(S.pieces, today) : 999;
-    if (dp > 45) add('pieces', 'astuce', S.pieces ? 45 : 62, 'Un coup d\'œil aux pièces du tire-lait', (S.pieces ? 'Dernière vérification il y a ' + dp + ' jours.' : 'À quand remonte le dernier changement des valves et membranes ?') + ' Avec ' + req + ' tirages par jour, elles se détendent en quelques semaines et l\'aspiration baisse sans prévenir. C\'est la cause la plus simple à corriger quand on tire moins.', 'pieces');
+    const dp = S.pieces ? SL.diffDays(S.pieces, today) : 999, PW = SL.prodWeek(S, today);
+    /* Chaque tirage donne moins qu'une semaine plus tôt (au moins 8 % de moins) : avant de chercher ailleurs, on regarde le matériel. */
+    const rendC = PW.nCur >= 8 ? PW.sumCur / PW.nCur : 0, rendP = PW.nPrev >= 8 ? PW.sumPrev / PW.nPrev : 0, baisse = rendC && rendP && rendC < rendP * 0.92;
+    if (baisse) add('valves', 'astuce', 80, 'Et si c\'était les valves ?', 'Ces 6 derniers jours, chaque tirage donne en moyenne ' + r(rendC) + ' ml, contre ' + r(rendP) + ' ml la semaine d\'avant. Avant de chercher plus loin, regarde les petites valves blanches : une valve qui tombe toute seule ou qui ne ferme plus bien à plat laisse passer l\'air, et le tire-lait aspire moins.' + (S.pieces ? ' Dernier changement noté il y a ' + dp + ' jours.' : '') + ' C\'est le matériel qui fatigue, pas toi.', 'pieces');
+    else if (dp > 45) add('pieces', 'astuce', S.pieces ? 45 : 62, 'Un coup d\'œil aux valves du tire-lait', (S.pieces ? 'Dernier changement il y a ' + dp + ' jours.' : 'À quand remonte le dernier changement des petites valves blanches ?') + ' Avec ' + req + ' tirages par jour, elles se détendent en quelques semaines et l\'aspiration baisse sans prévenir. C\'est la cause la plus simple à corriger quand on tire moins.', 'pieces');
     if (S.set.reduction && tot >= 1000) add('reduc', 'rassure', 48, 'Ce que tu fais est remarquable', 'Après une réduction mammaire, une partie des canaux ne sont plus reliés : ta production a peut-être un plafond qui n\'a rien à voir avec tes efforts. Et pourtant tu as déjà tiré ' + SL.fmtL(r(tot / 100) * 100) + '. Compléter avec un autre lait n\'enlève rien à ça.', 'reduction');
     // 12. Le chemin parcouru
     if (tot >= 1000) { const j = SL.diffDays(S.set.naissance, today); add('cumul', 'bravo', 30, SL.fmtL(r(tot / 100) * 100) + ' de lait pour ' + B, 'En ' + S.pumps.length + ' tirages, depuis ' + j + ' jours. Chaque biberon de ton lait compte, quelle que soit sa taille.', 'mixte'); }
