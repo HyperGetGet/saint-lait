@@ -17,14 +17,14 @@ function fail(e) {
 function listen() {
   const S = H.getS(), depuis = new Date(Math.max(0, (S.sync.last || 0) - 2000));
   st.etat = 'connexion'; H.onStatus();
-  unsub.push(onSnapshot(query(collection(db, 'sl', 'data', 'items'), where('s', '>', depuis)), snap => {
+  unsub.push(onSnapshot(query(collection(db, 'sl', 'data', 'items'), where('s', '>', depuis)), { includeMetadataChanges: true }, snap => {
     const S = H.getS(), docs = []; let mx = S.sync.last || 0;
     snap.docChanges().forEach(c => { if (c.type === 'removed' || c.doc.metadata.hasPendingWrites) return; const v = c.doc.data(); docs.push({ id: c.doc.id, k: v.k, x: !!v.x, d: v.d }); if (v.s && v.s.toMillis) mx = Math.max(mx, v.s.toMillis()); });
     const n = SL.syncApply(S, docs); S.sync.last = mx;
     if (!snap.metadata.fromCache) { S.sync.itemsVus = true; st.etat = 'ok'; st.quand = Date.now(); st.err = null; if (S.sync.code) { delete S.sync.code; H.onPaired && H.onPaired(); } }
-    ready(S); H.save(); H.onRemote(n); push();
+    ready(S); H.save(); H.onRemote(n); H.onStatus(); push();
   }, fail));
-  unsub.push(onSnapshot(meta(), snap => {
+  unsub.push(onSnapshot(meta(), { includeMetadataChanges: true }, snap => {
     if (snap.metadata.hasPendingWrites) return;
     const S = H.getS(), local = SL.metaOf(S);
     if (snap.exists()) {
