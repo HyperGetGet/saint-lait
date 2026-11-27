@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.1.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.1.1', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let S, D, now, today, hm, C = {}, view = 'accueil', arg = null, PH = {}, timer = null, sel = {}, sheetKind = null;
 
@@ -105,7 +105,7 @@
     let o = '<div class="row">' + mascot(mood.m, 56) + '<div class="grow"><h1>' + salut + (S.set.prenom ? ' ' + esc(S.set.prenom) : '') + '</h1><div class="s sb mut">' + esc(C.lvl.nom) + ' · grade ' + C.lvl.i + ' sur ' + C.lvl.total + '</div></div>' +
       '<button class="chip" data-a="go" data-v="trophees" aria-label="Série de ' + fl.cur + ' jours">' + ic('flamme', 18) + fl.cur + ' j</button></div>';
     o += '<div class="bubble">' + esc(mood.t) + '</div>';
-    if (window.SLSync && !window.SLSync.status().user && !S.seen.syncNon) o += '<div class="card"><div class="b">Relie vos deux téléphones</div><div class="s sb mut">Connecte-toi avec Google : tout ce que vous notez apparaît chez l\'autre.</div><div class="g2"><button class="btn pri" data-a="syncIn">Se connecter</button><button class="btn" data-a="syncNon">Plus tard</button></div></div>';
+    if (window.SLSync && !window.SLSync.status().user && !S.seen.syncNon) o += '<div class="card"><div class="b">Relie vos deux téléphones</div><div class="s sb mut">Tout ce que vous notez apparaît chez l\'autre. Ça prend une minute.</div><div class="g2"><button class="btn pri" data-a="go" data-v="reglages">Relier</button><button class="btn" data-a="syncNon">Plus tard</button></div></div>';
     o += factCard(photo);
     if (hm >= '17:00' && !fl.ok && fl.base > 0) {
       const m = []; if (fl.manque.tirages) m.push(fl.manque.tirages + ' tirage' + (fl.manque.tirages > 1 ? 's' : '')); if (fl.manque.eau) m.push(fl.manque.eau + ' ml d\'eau');
@@ -294,12 +294,14 @@
     if (!window.FB_CONFIG) return '';
     let o = '<div class="card"><h2>Nos deux téléphones</h2>';
     if (!y) return o + '<div class="s sb mut">La synchronisation se charge à la première ouverture avec Internet. Reviens ici dans un instant.</div></div>';
-    if (!st.user) return o + '<div class="s sb mut">Connecte-toi avec ton compte Google pour que tout ce que vous notez apparaisse sur vos deux téléphones.</div><button class="btn pri big" data-a="syncIn">Se connecter avec Google</button>' + (st.err ? '<div class="s b">Connexion impossible (' + esc(st.err) + ').</div>' : '') + '</div>';
-    const etat = st.etat === 'ok' ? 'Synchronisé' : st.etat === 'refuse' ? 'Cette adresse n\'est pas encore autorisée' : st.etat === 'erreur' ? 'Problème de synchronisation (' + esc(st.err || '') + ')' : 'Connexion en cours…';
-    o += '<div class="row"><div class="grow"><div class="b" id="syncEtat">' + etat + '</div><div class="s sb mut">' + esc(st.user.email) + '</div></div><button class="btn ghost s" data-a="syncOut">Se déconnecter</button></div>';
-    if (st.etat === 'refuse') o += '<div class="card warm s sb" style="padding:10px 12px;border-radius:16px">Demande au papa d\'ajouter cette adresse dans ses Réglages, rubrique « Nos deux téléphones », puis reviens ici.</div>';
+    if (!st.user) return o + '<div class="s sb mut">Relie ce téléphone pour que tout ce que vous notez apparaisse chez l\'autre. Sur un téléphone, le code est le plus simple.</div><button class="btn pri big" data-a="syncPair">Relier ce téléphone avec un code</button><button class="btn" data-a="syncIn">Ou se connecter avec Google (ordinateur)</button>' + (st.err ? '<div class="s b">Connexion impossible (' + esc(st.err) + ').</div>' : '') + '</div>';
+    const etat = st.etat === 'ok' ? 'Relié et synchronisé' : (st.etat !== 'ok' && S.sync.code) ? 'En attente de validation' : st.etat === 'refuse' ? 'Cet appareil n\'est pas encore autorisé' : st.etat === 'erreur' ? 'Problème de synchronisation (' + esc(st.err || '') + ')' : 'Connexion en cours…';
+    o += '<div class="row"><div class="grow"><div class="b" id="syncEtat">' + etat + '</div><div class="s sb mut">' + (st.user.email ? esc(st.user.email) : 'Relié par code') + '</div></div><button class="btn ghost s" data-a="syncOut">Se déconnecter</button></div>';
+    if (st.etat !== 'ok' && S.sync.code) o += '<div class="card warm" style="align-items:center;text-align:center"><div class="t">Ton code de liaison</div><div class="big" style="letter-spacing:6px">' + esc(S.sync.code) + '</div><div class="s sb">Sur un appareil déjà relié : Réglages → « Nos deux téléphones » → « Relier un autre appareil », tape ce code. Cet écran se met à jour tout seul.</div><button class="btn inv" data-a="syncRetry">J\'ai tapé le code</button></div>';
+    else if (st.etat === 'refuse') o += '<div class="card warm s sb" style="padding:10px 12px;border-radius:16px">Cette adresse Google n\'est pas autorisée. Le plus simple : relier ce téléphone avec un code.</div><button class="btn pri" data-a="syncPair">Relier avec un code</button>';
+    if (st.etat === 'ok') o += '<label class="f">Relier un autre appareil : tape le code affiché sur son écran<input id="s_code" type="text" autocapitalize="characters" autocomplete="off" maxlength="6" placeholder="6 caractères" style="letter-spacing:4px;font-weight:800;text-transform:uppercase"></label><button class="btn pri" data-a="syncApprove">Relier cet appareil</button>';
     o += '<label class="f">Ce téléphone est celui de<select id="s_profil" data-chg="profil"><option value="maman"' + (S.profil === 'maman' ? ' selected' : '') + '>Maman (tirages, eau, récompenses)</option><option value="papa"' + (S.profil === 'papa' ? ' selected' : '') + '>Papa (biberons, mesures)</option></select></label>';
-    if (st.etat === 'ok') o += '<label class="f">Autoriser une autre adresse Gmail (seul le propriétaire le peut)<input id="s_allow" type="email" placeholder="prenom.nom@gmail.com"></label><button class="btn" data-a="syncAllow">Autoriser cette adresse</button>';
+    if (st.etat === 'ok' && st.user.email) o += '<label class="f">Ou autoriser une adresse Gmail (connexion Google sur ordinateur)<input id="s_allow" type="email" placeholder="prenom.nom@gmail.com"></label><button class="btn" data-a="syncAllow">Autoriser cette adresse</button>';
     return o + '</div>';
   }
   const VIEWS = { accueil: vAccueil, tirages: vTirages, eau: vEau, leo: vLeo, trophees: vTrophees, bible: vBible, fiche: vFiche, idees: vIdees, reglages: vReglages };
@@ -406,6 +408,9 @@
     syncNon: () => { S.seen.syncNon = 1; saveLocal(); render(); },
     factNext: () => { sel.fact = (sel.fact || 0) + 1; render(); },
     syncIn: async () => { try { await window.SLSync.signIn(); } catch (e) { toast(e && e.code === 'auth/popup-blocked' ? 'La fenêtre Google a été bloquée : autorise les fenêtres pour cette page.' : 'Connexion annulée ou impossible.'); } },
+    syncPair: async () => { try { await window.SLSync.pair(); render(); } catch (e) { toast('Liaison impossible pour l\'instant (' + ((e && e.code) || 'réseau') + ').'); } },
+    syncRetry: () => { window.SLSync.retry(); toast('Vérification…'); },
+    syncApprove: async () => { const c = val('s_code'); if (c.trim().length < 6) return toast('Le code fait 6 caractères.'); try { await window.SLSync.approve(c); $('#s_code').value = ''; toast('Appareil relié. Il se met à jour dans quelques secondes.'); } catch (e) { toast(e && e.message === 'inconnu' ? 'Code inconnu : vérifie les caractères sur l\'autre écran.' : 'Liaison impossible (' + ((e && e.code) || 'réseau') + ').'); } },
     syncOut: async () => { await window.SLSync.signOut(); S.sync = { last: 0, h: {}, init: false, mh: null }; saveLocal(); render(); toast('Déconnecté. Tes données restent sur ce téléphone.'); },
     syncAllow: async () => { const e = val('s_allow').trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(e)) return toast('Écris une adresse e-mail complète.'); try { await window.SLSync.allow(e); toast(e + ' peut maintenant se connecter.'); $('#s_allow').value = ''; } catch (err) { toast('Seul le propriétaire de la base peut autoriser une adresse.'); } },
     gg: d => { const root = sheetKind ? $('#sheetIn') : document, e = root.querySelector('#gg_n'); e.value = Math.max(1, (parseInt(e.value, 10) || 0) + Number(d.n)); const l = root.querySelector('#gg_ml'); if (l) l.textContent = '≈ ' + (e.value * S.set.gorgee) + ' ml'; },
@@ -476,12 +481,13 @@
     await idb.open(); PH = await idb.all(); render();
     timer = setInterval(() => {
       if (S.chrono) { const b = $('#chronoBig'), m = $('#chronoMini'), a = $('#chronoArc'); if (b) b.textContent = chronoTxt(); if (m) m.textContent = chronoTxt(); if (a) a.setAttribute('stroke-dasharray', r(364 * Math.min(1, chronoSec() / 60 / S.set.dureeCible)) + ' 364'); }
+      if (S.sync.code && window.SLSync && window.SLSync.status().etat === 'refuse' && Date.now() % 5000 < 1000) window.SLSync.retry();
       const n = new Date(); if (SL.hm(n) !== hm && !sheetKind && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) { compute(); render(); eauAsk(); }
     }, 1000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { haPull(); if (!sheetKind) { compute(); render(); eauAsk(); } } });
     haPull(); setTimeout(eauAsk, 1500);
     if (window.FB_CONFIG) import('./sync.js').then(m => m.start({
-      getS: () => S, save: saveLocal,
+      getS: () => S, save: saveLocal, onPaired: () => { saveLocal(); toast('Téléphone relié !'); },
       onStatus: () => { if (sheetKind || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) return; if (view === 'reglages' || view === 'accueil') render(); },
       onRemote: n => { if (!n) return; compute(); for (const id in C.got) if (!S.badges[id]) S.badges[id] = today; S.seen.lvl = Math.max(S.seen.lvl || 0, C.lvl.i); saveLocal(); if (!sheetKind && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) render(); }
     })).catch(() => {});

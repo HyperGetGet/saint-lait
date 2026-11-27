@@ -1,7 +1,7 @@
 /* Le Saint Lait — synchronisation entre téléphones (Firebase). Chargé seulement si config.js est présent. */
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.4.0/firebase-app.js';
-import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/12.4.0/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, query, where, writeBatch, setDoc, serverTimestamp, arrayUnion } from 'https://www.gstatic.com/firebasejs/12.4.0/firebase-firestore.js';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInAnonymously, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/12.4.0/firebase-auth.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, query, where, writeBatch, setDoc, getDoc, deleteDoc, serverTimestamp, arrayUnion } from 'https://www.gstatic.com/firebasejs/12.4.0/firebase-firestore.js';
 
 const SL = window.SL, st = { user: null, etat: 'off', err: null, quand: 0 };
 let H = null, db = null, auth = null, unsub = [], busy = false, again = false;
@@ -21,7 +21,7 @@ function listen() {
     const S = H.getS(), docs = []; let mx = S.sync.last || 0;
     snap.docChanges().forEach(c => { if (c.type === 'removed' || c.doc.metadata.hasPendingWrites) return; const v = c.doc.data(); docs.push({ id: c.doc.id, k: v.k, x: !!v.x, d: v.d }); if (v.s && v.s.toMillis) mx = Math.max(mx, v.s.toMillis()); });
     const n = SL.syncApply(S, docs); S.sync.last = mx;
-    if (!snap.metadata.fromCache) { S.sync.itemsVus = true; st.etat = 'ok'; st.quand = Date.now(); st.err = null; }
+    if (!snap.metadata.fromCache) { S.sync.itemsVus = true; st.etat = 'ok'; st.quand = Date.now(); st.err = null; if (S.sync.code) { delete S.sync.code; H.onPaired && H.onPaired(); } }
     ready(S); H.save(); H.onRemote(n); push();
   }, fail));
   unsub.push(onSnapshot(meta(), snap => {
@@ -62,12 +62,29 @@ const api = {
   status: () => st, push,
   async signIn() { try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) { st.err = e.code || e.message; H.onStatus(); throw e; } },
   async signOut() { stop(); await signOut(auth); },
+  /* Liaison par code : ce téléphone demande l'accès, un appareil déjà relié l'accepte en tapant le code. Aucune fenêtre Google. */
+  async pair() {
+    if (!auth.currentUser) await signInAnonymously(auth);
+    const S = H.getS();
+    if (!S.sync.code) {
+      const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let code = ''; for (let i = 0; i < 6; i++) code += abc[Math.floor(Math.random() * abc.length)];
+      await setDoc(doc(db, 'demandes', code), { uid: auth.currentUser.uid, de: S.profil || 'maman', quand: Date.now() });
+      S.sync.code = code; H.save();
+    }
+    return S.sync.code;
+  },
+  retry() { if (auth.currentUser) { stop(); listen(); } },
+  async approve(code) {
+    const c = String(code).trim().toUpperCase().replace(/[^A-Z0-9]/g, ''), ref = doc(db, 'demandes', c), snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('inconnu');
+    await setDoc(doc(db, 'acces', 'liste'), { uids: arrayUnion(snap.data().uid) }, { merge: true }); await deleteDoc(ref);
+  },
   async allow(email) { await setDoc(doc(db, 'acces', 'liste'), { emails: arrayUnion(String(email).trim().toLowerCase()) }, { merge: true }); }
 };
 export function start(hooks) {
   H = hooks;
   const app = initializeApp(window.FB_CONFIG); auth = getAuth(app);
   try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); } catch (e) { db = initializeFirestore(app, {}); }
-  onAuthStateChanged(auth, u => { stop(); st.user = u ? { email: u.email, nom: u.displayName || '' } : null; st.etat = u ? 'connexion' : 'off'; st.err = null; H.onStatus(); if (u) listen(); });
+  onAuthStateChanged(auth, u => { stop(); st.user = u ? { email: u.email || '', nom: u.displayName || '', anonyme: !!u.isAnonymous } : null; st.etat = u ? 'connexion' : 'off'; st.err = null; H.onStatus(); if (u) listen(); });
   window.SLSync = api; return api;
 }
