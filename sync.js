@@ -41,6 +41,7 @@ function listen() {
 }
 /* On n'envoie rien avant d'avoir vu au moins une fois ce que contient la base : un téléphone neuf ne doit rien écraser. */
 function ready(S) { if (!S.sync.init && S.sync.itemsVus && S.sync.metaVu) { S.sync.init = true; H.save(); } }
+let metaEnvois = [], metaPause = 0;
 function push() {
   const S = H && H.getS(); if (!S || !st.user || !S.sync.init || !db) return;
   if (busy) { again = true; return; } busy = true;
@@ -54,7 +55,9 @@ function push() {
       SL.syncMark(S, part.filter(o => o.r).map(o => o.r), part.filter(o => !o.r).map(o => o.id));
     }
     const j = SL.metaOf(S), h = SL.hash(j);
-    if (S.sync.mh !== h) { setDoc(meta(), { j, u: Date.now(), by }).catch(fail); S.sync.mh = h; }
+    /* Garde-fou : si deux appareils (versions différentes) se renvoient les réglages en boucle, on arrête d'insister pendant 10 minutes. */
+    const t = Date.now(); metaEnvois = metaEnvois.filter(x => t - x < 60000);
+    if (S.sync.mh !== h && t > metaPause) { if (metaEnvois.length >= 5) metaPause = t + 600000; else { metaEnvois.push(t); setDoc(meta(), { j, u: t, by }).catch(fail); S.sync.mh = h; } }
     if (ops.length) H.save();
   } finally { busy = false; if (again) { again = false; push(); } }
 }
