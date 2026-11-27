@@ -297,11 +297,13 @@
     const eau7 = []; for (let i = 1; i <= 7; i++) { const d = SL.addDays(today, -i); if (d >= S.start) eau7.push(SL.day(D, d).water); }
     if (eau7.length >= 3 && SL.mean(eau7) < SL.waterGoal(S) * 0.75) add('eau', 'astuce', 58, 'Le chameau peut mieux faire', 'En moyenne ' + SL.fmtL(r(SL.mean(eau7) / 50) * 50) + ' par jour cette semaine, pour un objectif de ' + SL.fmtL(SL.waterGoal(S)) + '. L\'astuce qui marche : la gourde à côté du tire-lait, et un verre à chaque tirage.', 'eau');
     // 11. Pièces du tire-lait
-    const dp = S.pieces ? SL.diffDays(S.pieces, today) : 999, PW = SL.prodWeek(S, today);
+    const CO = SL.conso(S, today), VA = CO[0], PW = SL.prodWeek(S, today);
     /* Chaque tirage donne moins qu'une semaine plus tôt (au moins 8 % de moins) : avant de chercher ailleurs, on regarde le matériel. */
     const rendC = PW.nCur >= 8 ? PW.sumCur / PW.nCur : 0, rendP = PW.nPrev >= 8 ? PW.sumPrev / PW.nPrev : 0, baisse = rendC && rendP && rendC < rendP * 0.92;
-    if (baisse) add('valves', 'astuce', 80, 'Et si c\'était les valves ?', 'Ces 6 derniers jours, chaque tirage donne en moyenne ' + r(rendC) + ' ml, contre ' + r(rendP) + ' ml la semaine d\'avant. Avant de chercher plus loin, regarde les petites valves blanches : une valve qui tombe toute seule ou qui ne ferme plus bien à plat laisse passer l\'air, et le tire-lait aspire moins.' + (S.pieces ? ' Dernier changement noté il y a ' + dp + ' jours.' : '') + ' C\'est le matériel qui fatigue, pas toi.', 'pieces');
-    else if (dp > 45) add('pieces', 'astuce', S.pieces ? 45 : 62, 'Un coup d\'œil aux valves du tire-lait', (S.pieces ? 'Dernier changement il y a ' + dp + ' jours.' : 'À quand remonte le dernier changement des petites valves blanches ?') + ' Avec ' + req + ' tirages par jour, elles se détendent en quelques semaines et l\'aspiration baisse sans prévenir. C\'est la cause la plus simple à corriger quand on tire moins.', 'pieces');
+    if (baisse) add('valves', 'astuce', 80, 'Et si c\'était les valves ?', 'Ces 6 derniers jours, chaque tirage donne en moyenne ' + r(rendC) + ' ml, contre ' + r(rendP) + ' ml la semaine d\'avant. Avant de chercher plus loin, regarde les petites valves blanches : une valve qui tombe toute seule ou qui ne ferme plus bien à plat laisse passer l\'air, et le tire-lait aspire moins.' + (VA.suivi ? ' Les tiennes sont en service depuis ' + VA.age + ' jours.' : '') + ' C\'est le matériel qui fatigue, pas toi.', 'pieces');
+    CO.filter(c => c.suivi && c.reste <= 0).forEach(c => { if (!(baisse && c.id === 'valves')) add('conso_' + c.id, 'astuce', 72, c.nom + ' : c\'est le moment de les changer', 'En service depuis ' + c.age + ' jours, pour un changement prévu tous les ' + c.j + ' jours. Des pièces souples fatiguées aspirent moins : les changer redonne souvent du débit. Une fois fait, note-le dans la page Tirages.', 'pieces'); });
+    CO.filter(c => c.suivi && c.reste > 0 && c.reste <= 10).forEach(c => add('conso_' + c.id, 'astuce', 46, c.nom + ' : à changer dans ' + c.reste + ' jour' + (c.reste > 1 ? 's' : ''), 'En service depuis ' + c.age + ' jours. Commande-les maintenant pour les avoir sous la main le jour venu.', 'pieces'));
+    if (!VA.suivi && !baisse) add('pieces', 'astuce', 62, 'Depuis quand tes valves sont-elles en service ?', 'Indique la date dans la page Tirages, « Mes pièces du tire-lait ». L\'appli comptera les jours et te préviendra avant qu\'elles ne fatiguent : avec ' + req + ' tirages par jour, elles se détendent en quelques semaines et l\'aspiration baisse sans prévenir.', 'pieces');
     if (S.set.reduction && tot >= 1000) add('reduc', 'rassure', 48, 'Ce que tu fais est remarquable', 'Après une réduction mammaire, une partie des canaux ne sont plus reliés : ta production a peut-être un plafond qui n\'a rien à voir avec tes efforts. Et pourtant tu as déjà tiré ' + SL.fmtL(r(tot / 100) * 100) + '. Compléter avec un autre lait n\'enlève rien à ça.', 'reduction');
     // 12. Le chemin parcouru
     if (tot >= 1000) { const j = SL.diffDays(S.set.naissance, today); add('cumul', 'bravo', 30, SL.fmtL(r(tot / 100) * 100) + ' de lait pour ' + B, 'En ' + S.pumps.length + ' tirages, depuis ' + j + ' jours. Chaque biberon de ton lait compte, quelle que soit sa taille.', 'mixte'); }
@@ -387,13 +389,44 @@
     if (n) S.growth.sort((a, b) => a.d < b.d ? -1 : 1);
     return n;
   };
+  /* Pièces « consommables » du tire-lait : date de mise en service, âge en jours, jours restants avant le changement conseillé.
+     Les durées sont des repères réglables : la notice du modèle fait foi. */
+  SL.CONSO = [
+    { id: 'valves', nom: 'Valves blanches', j: 45 },
+    { id: 'membranes', nom: 'Membranes ou diaphragmes', j: 90 },
+    { id: 'teterelles', nom: 'Téterelles', j: 180 },
+    { id: 'tuyaux', nom: 'Tuyaux', j: 180 }
+  ];
+  SL.consoFix = S => { if (!S.conso) S.conso = {}; if (S.pieces && !S.conso.valves) S.conso.valves = { d: S.pieces, j: 45 }; return S; };
+  SL.conso = (S, today) => SL.CONSO.map(c => {
+    const v = (S.conso || {})[c.id];
+    if (!v || !v.d) return { id: c.id, nom: c.nom, j: (v && v.j) || c.j, suivi: false };
+    const j = v.j || c.j, age = Math.max(0, SL.diffDays(v.d, today));
+    return { id: c.id, nom: c.nom, j, d: v.d, age, reste: j - age, pct: Math.min(1, age / j), suivi: true };
+  });
+  /* Repères de durée d'allaitement (Santé publique France, étude Epifane 2021 ; OMS). s = semaines depuis la naissance. */
+  SL.SRC_SPF = 'https://www.santepubliquefrance.fr/presse/2024/alimentation-des-tout-petits-quelles-evolutions-depuis-10-ans-resultats-de-la-2e-edition-de-l-enquete-epifane';
+  SL.SRC_OMS = 'https://www.who.int/fr/health-topics/breastfeeding';
+  SL.REPERES = [{ s: 17, nom: '17 semaines, l\'objectif national' }, { s: 20, nom: '20 semaines, la durée médiane en France' }, { s: 26, nom: '6 mois' }, { s: 52, nom: '1 an' }, { s: 104, nom: '2 ans' }];
+  SL.parcours = (S, today) => {
+    const lim = SL.addDays(today, -7), actif = S.pumps.some(p => p.d >= lim) || S.feeds.some(f => f.d >= lim && !f.refus) || S.bottles.some(b => b.d >= lim && b.type === 'maternel');
+    const jours = Math.max(0, SL.diffDays(S.set.naissance, today)), sem = Math.floor(jours / 7), next = SL.REPERES.find(z => z.s > sem) || null, prev = SL.REPERES.filter(z => z.s <= sem).pop() || null;
+    const base = prev ? prev.s * 7 : 0, pct = next ? Math.min(1, (jours - base) / (next.s * 7 - base)) : 1, reste = next ? next.s * 7 - jours : 0;
+    let txt, txtP;
+    if (sem < 17) { txt = 'Chaque semaine de ton lait compte. Prochain cap : 17 semaines, l\'objectif que la France s\'était fixé.'; txtP = txt; }
+    else if (sem < 20) { txt = 'Tu as dépassé l\'objectif national de 17 semaines. Encore ' + reste + ' jour' + (reste > 1 ? 's' : '') + ' et tu auras tenu plus longtemps que la moitié des mamans qui ont allaité en France.'; txtP = 'Elle a dépassé l\'objectif national de 17 semaines. Encore ' + reste + ' jour' + (reste > 1 ? 's' : '') + ' et elle aura tenu plus longtemps que la moitié des mamans qui ont allaité en France.'; }
+    else if (sem < 26) { txt = 'Tu as tenu plus longtemps que la moitié des mamans qui ont allaité en France (durée médiane : 20 semaines). Prochain cap : 6 mois, où il ne reste qu\'un bébé sur trois environ au lait maternel.'; txtP = 'Elle a tenu plus longtemps que la moitié des mamans qui ont allaité en France (durée médiane : 20 semaines). Prochain cap : 6 mois.'; }
+    else if (sem < 52) { txt = 'À 6 mois passés, ' + S.set.bebe + ' fait partie du tiers des bébés qui reçoivent encore du lait maternel en France. Tu fais mieux que deux mamans sur trois.'; txtP = 'À 6 mois passés, ' + S.set.bebe + ' fait partie du tiers des bébés qui reçoivent encore du lait maternel en France.'; }
+    else { txt = 'Plus d\'un an de ton lait. L\'OMS recommande de continuer jusqu\'à 2 ans ou plus, tant que vous en avez envie toutes les deux.'; txtP = 'Plus d\'un an de lait maternel. L\'OMS recommande de continuer jusqu\'à 2 ans ou plus, tant que la maman et le bébé en ont envie.'; }
+    return { actif, jours, sem, next, prev, pct, reste, txt, txtP };
+  };
   /* Réglages et progression partagés entre les deux téléphones (le thème, le profil et les photos restent propres à chacun). */
-  SL.metaOf = S => { const set = {}; for (const k of SL.SHARED) set[k] = S.set[k]; return JSON.stringify({ set, start: S.start, etape: S.etape, etapeJour: S.etapeJour || null, pieces: S.pieces || null, checks: S.checks, daySplit: S.daySplit }); };
+  SL.metaOf = S => { const set = {}; for (const k of SL.SHARED) set[k] = S.set[k]; return JSON.stringify({ set, start: S.start, etape: S.etape, etapeJour: S.etapeJour || null, pieces: (S.conso && S.conso.valves && S.conso.valves.d) || S.pieces || null, conso: S.conso || null, checks: S.checks, daySplit: S.daySplit }); };
   SL.metaApply = (S, json, fusion) => {
     const m = JSON.parse(json);
     if (fusion) { for (const d in S.checks) { m.checks[d] = Object.assign({}, S.checks[d], m.checks[d] || {}); } m.etape = Math.max(m.etape || 1, S.etape || 1); if (S.start < m.start && S.pumps.some(p => !p.imp)) m.start = S.start; }
     for (const k of SL.SHARED) if (m.set && m.set[k] !== undefined) S.set[k] = m.set[k];
-    S.start = m.start || S.start; S.etape = m.etape || S.etape; S.etapeJour = m.etapeJour || S.etapeJour; S.pieces = m.pieces || S.pieces; S.checks = m.checks || S.checks; S.daySplit = Object.assign({}, S.daySplit, m.daySplit || {});
+    S.start = m.start || S.start; S.etape = m.etape || S.etape; S.etapeJour = m.etapeJour || S.etapeJour; S.pieces = m.pieces || S.pieces; if (m.conso) S.conso = m.conso; SL.consoFix(S); S.checks = m.checks || S.checks; S.daySplit = Object.assign({}, S.daySplit, m.daySplit || {});
   };
 
   g.SL = SL;

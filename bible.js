@@ -2,6 +2,8 @@
 (function (g) {
   /* t : la phrase ; u : lien vers l'étude quand il y en a une ; f : fiche de la Bible à ouvrir sinon. */
   g.BIENFAITS = [
+    { t: 'En France, la moitié des bébés allaités à la naissance ne reçoivent plus de lait maternel à 20 semaines. Chaque semaine en plus te fait passer devant.', u: 'https://www.santepubliquefrance.fr/presse/2024/alimentation-des-tout-petits-quelles-evolutions-depuis-10-ans-resultats-de-la-2e-edition-de-l-enquete-epifane' },
+    { t: 'À 6 mois, il ne reste qu\'un bébé sur trois environ au lait maternel en France. L\'OMS, elle, recommande de continuer jusqu\'à 2 ans ou plus.', f: 'jusquou' },
     { t: 'Ton lait contient des anticorps vivants. Aucun lait en poudre ne sait faire ça.', f: 'mixte' },
     { t: 'Même en allaitement mixte, ton lait protège : chaque biberon de ton lait compte.', f: 'mixte' },
     { t: 'Les bébés qui reçoivent du lait maternel font moins d\'otites avant 2 ans. (The Lancet, 2016)', u: 'https://doi.org/10.1016/S0140-6736(15)01024-7' },
@@ -74,6 +76,15 @@
         'Signes d\'une mauvaise taille : mamelon qui frotte ou blanchit, aréole aspirée loin dans le tunnel, douleur, sein qui reste lourd après le tirage.',
         'La taille peut changer au fil des mois, et les deux seins n\'ont pas toujours la même. La taille fournie avec le tire-lait n\'est pas forcément la tienne.',
         'Une consultante en lactation ou une sage-femme peut mesurer en deux minutes. C\'est un des réglages qui change le plus les résultats.'] },
+    { id: 'jusquou', cat: 'rassure', t: 'Jusqu\'à quel âge, et où en sont les autres ?', r: 'Aussi longtemps que vous en avez envie toutes les deux. L\'OMS recommande jusqu\'à 2 ans ou plus.',
+      p: ['L\'Organisation mondiale de la santé recommande le lait maternel seul jusqu\'à 6 mois, puis de continuer, en plus des autres aliments, jusqu\'à 2 ans ou plus.',
+        'En France, le programme national nutrition santé recommande l\'allaitement exclusif jusqu\'à 6 mois si possible, et au moins jusqu\'à 4 mois.',
+        'Ton lait ne « sert plus à rien » à aucun âge : d\'après l\'OMS, il couvre encore la moitié ou plus des besoins du bébé entre 6 mois et 1 an, et jusqu\'à un tiers pendant la deuxième année.',
+        'Où en sont les autres ? En France, 77 % des bébés reçoivent du lait maternel à la maternité. Parmi eux, la moitié n\'en reçoit plus à 20 semaines : c\'est la durée médiane. À 6 mois, il reste un peu plus d\'un bébé sur trois.',
+        'Ces chiffres comptent l\'allaitement mixte : un bébé qui reçoit ton lait en plus d\'un autre lait est un bébé allaité. Le tire-lait compte autant que le sein.',
+        'L\'objectif que la France s\'était fixé était une durée médiane de 17 semaines. Chaque semaine au-delà te place devant de plus en plus de mamans.',
+        'Ces repères sont là pour mesurer le chemin parcouru, pas pour mettre la pression : le bon moment pour arrêter, c\'est celui que vous choisissez.'],
+      l: [['Les chiffres de Santé publique France (étude Epifane 2021)', 'https://www.santepubliquefrance.fr/presse/2024/alimentation-des-tout-petits-quelles-evolutions-depuis-10-ans-resultats-de-la-2e-edition-de-l-enquete-epifane'], ['La recommandation de l\'OMS', 'https://www.who.int/fr/health-topics/breastfeeding']] },
     { id: 'pieces', cat: 'tire', t: 'Changer les pièces du tire-lait', r: 'Des valves et membranes usées font baisser l\'aspiration sans prévenir.',
       p: ['Les petites pièces souples (valves, membranes, becs de canard) s\'étirent à chaque cycle et finissent par ne plus bien fermer. Le moteur tourne pareil, mais il aspire moins.',
         'Avec 4 tirages par jour ou plus, compte un remplacement toutes les 4 à 8 semaines pour les valves et membranes, et tous les 3 à 6 mois pour les autres pièces souples. La notice de ton modèle donne le rythme exact.',
@@ -81,7 +92,7 @@
         'Les signes d\'une valve fatiguée : elle tombe toute seule, elle ne ferme plus bien à plat, sa fente reste entrouverte, elle est déformée ou fendue. Dans ce cas on la remplace, on ne la remet pas.',
         'Garde toujours un jeu de valves d\'avance dans le sac du tire-lait : le jour où l\'une lâche, tu changes en dix secondes et le tirage n\'est pas perdu. Prends la référence exacte de ton modèle, les valves ne sont pas interchangeables d\'une marque à l\'autre.',
         'Pour les faire durer : lavage à la main, sans les étirer ni passer un goupillon dans la fente. Le lave-vaisselle et la stérilisation au micro-ondes les abîment plus vite.',
-        'Quand tu en changes, note-le dans Réglages (« J\'ai changé les valves du tire-lait ») : l\'appli te préviendra quand il sera temps d\'y repenser.',
+        'Dans la page Tirages, « Mes pièces du tire-lait » garde la date de mise en service de chaque pièce et compte les jours : l\'appli te prévient dix jours avant le changement conseillé, le temps de commander.',
         'Vérifie aussi que tout est bien sec et bien emboîté avant chaque tirage : une petite fuite d\'air suffit à réduire l\'aspiration.'] },
     { id: 'asymetrie', cat: 'rassure', t: 'Un sein qui donne plus que l\'autre', r: 'Presque toutes les mamans ont un sein champion. C\'est normal.',
       p: ['Les deux seins sont deux usines indépendantes, et il est très courant que l\'une produise nettement plus que l\'autre.',
