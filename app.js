@@ -1,8 +1,9 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.8.3', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.8.4', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let rev = 0; /* numéro de la dernière écriture connue sur le disque */
   let S, D, now, today, hm, C = {}, view = 'accueil', arg = null, PH = {}, timer = null, sel = {}, sheetKind = null;
 
   /* ---------- Stockage ---------- */
@@ -14,7 +15,8 @@
     all() { return new Promise(res => { const o = {}; if (!idb.db) return res(o); try { const q = idb.db.transaction('kv').objectStore('kv').openCursor(); q.onsuccess = e => { const c = e.target.result; if (c) { o[c.key] = c.value; c.continue(); } else res(o); }; q.onerror = () => res(o); } catch (e) { res(o); } }); }
   };
   function load() {
-    try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
+    try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; try { const brut = localStorage.getItem(KEY); if (brut && brut.length > 300) localStorage.setItem(KEY + '.casse', brut); } catch (x) {} }
+    try { rev = Number(localStorage.getItem(KEY + '.rev')) || 0; } catch (e) {}
     /* Filet de sécurité : à la première ouverture de chaque jour, une copie des données telles qu'elles étaient est gardée sur le téléphone (aujourd'hui + la veille), avant que la synchronisation ne touche à quoi que ce soit. */
     try { const brut = localStorage.getItem(KEY), j = SL.ymd(new Date()); if (brut && brut.length > 300) { let c1 = null; try { c1 = JSON.parse(localStorage.getItem(KEY + '.sauv1')); } catch (e) {} if (!c1 || c1.j !== j) { if (c1) localStorage.setItem(KEY + '.sauv2', JSON.stringify(c1)); localStorage.setItem(KEY + '.sauv1', JSON.stringify({ j, s: brut })); } } } catch (e) {}
     const def = SL.defaults(SL.ymd(new Date()));
@@ -24,8 +26,50 @@
     S.photos = S.photos || []; S.faces = S.faces || {}; S.sync = S.sync || { last: 0, h: {}, init: false, mh: null }; S.profil = S.profil || 'maman';
     SL.migrateIds(S); SL.consoFix(S);
   }
-  function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
-  function persist() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Mémoire du téléphone pleine : pense à exporter une sauvegarde.'); } haPush(); if (window.SLSync) window.SLSync.push(); }
+  /* ----- Enregistrement sur le téléphone : la base de tout. -----
+     « rev » = numéro de la dernière écriture connue. Si une autre fenêtre de l'appli (appli installée + onglet du navigateur, par exemple) a écrit entre-temps,
+     on ne l'écrase jamais : on réunit les deux. Si la mémoire est pleine, on libère les copies de sécurité et on réessaie. */
+  let memAlerte = 0;
+  function ecrit(txt) {
+    try { localStorage.setItem(KEY, txt); return true; } catch (e) {}
+    try { localStorage.removeItem(KEY + '.sauv2'); localStorage.setItem(KEY, txt); return true; } catch (e) {}
+    try { localStorage.removeItem(KEY + '.sauv1'); localStorage.removeItem(KEY + '.casse'); localStorage.setItem(KEY, txt); return true; } catch (e) {}
+    return false;
+  }
+  function fusion() {
+    try {
+      const T = JSON.parse(localStorage.getItem(KEY)); if (!T || !T.set) return;
+      for (const k in SL.KINDS) { const nom = SL.KINDS[k], ici = new Set(S[nom].map(r => r.id)); for (const r of T[nom] || []) if (r.id && !ici.has(r.id)) S[nom].push(r); }
+      S.growth.sort((a, b) => a.d < b.d ? -1 : 1);
+    } catch (e) {}
+  }
+  function saveLocal() {
+    try {
+      const dehors = Number(localStorage.getItem(KEY + '.rev')) || 0;
+      if (dehors !== rev) fusion();
+      if (!ecrit(JSON.stringify(S))) { if (Date.now() - memAlerte > 60000) { memAlerte = Date.now(); toast('Mémoire du téléphone pleine : cette saisie n\'est pas gardée. Fais de la place puis recommence.'); } return false; }
+      rev = Math.max(rev, dehors) + 1; localStorage.setItem(KEY + '.rev', String(rev)); return true;
+    } catch (e) { return false; }
+  }
+  /* Une autre fenêtre de l'appli a enregistré quelque chose : cette fenêtre-ci reprend aussitôt les mêmes données (sinon elle écraserait tout au prochain enregistrement). */
+  function adopte() {
+    try {
+      const dehors = Number(localStorage.getItem(KEY + '.rev')) || 0; if (dehors === rev) return false;
+      const T = JSON.parse(localStorage.getItem(KEY)); if (!T || !T.set) return false;
+      for (const k in S) delete S[k]; Object.assign(S, T); load.fix(); rev = dehors; return true;
+    } catch (e) { return false; }
+  }
+  /* Journal des erreurs : rien ne doit échouer en silence. Chaque erreur est gardée sur le téléphone et signalée une fois dans la boîte à idées (qui se synchronise), 5 par jour au plus. */
+  function journal(e, ou, discret) {
+    try {
+      const m = String((e && (e.message || (e.reason && (e.reason.message || e.reason)))) || e).slice(0, 200), j = SL.ymd(new Date());
+      let l = []; try { l = JSON.parse(localStorage.getItem(KEY + '.err')) || []; } catch (x) {}
+      l.push({ q: new Date().toISOString(), v: VERSION, ou: ou || '', m, s: String((e && e.stack) || '').split('\n').slice(0, 3).join(' | ').slice(0, 300) }); localStorage.setItem(KEY + '.err', JSON.stringify(l.slice(-30)));
+      const cle = j + '|' + m;
+      if (!discret && S && S.ideas && !S.ideas.some(i => i.auto === cle) && S.ideas.filter(i => i.auto && i.d === j).length < 5) { S.ideas.push({ id: SL.uid(), d: j, t: SL.hm(new Date()), type: 'bug', txt: 'Rapport automatique (v' + VERSION + (ou ? ', ' + ou : '') + ') : ' + m, de: S.profil, auto: cle }); saveLocal(); try { if (window.SLSync) window.SLSync.push(); } catch (x) {} }
+    } catch (x) {}
+  }
+  function persist() { saveLocal(); try { haPush(); } catch (e) {} try { if (window.SLSync) window.SLSync.push(); } catch (e) { journal(e, 'envoi'); } }
   function compute() {
     now = new Date(); today = SL.ymd(now); hm = SL.hm(now); D = SL.index(S);
     const fl = SL.flame(S, D, today), got = SL.badges(S, D, today, fl); for (const id in S.badges) got[id] = true; /* un badge gagné reste gagné */
@@ -35,6 +79,7 @@
   function settle() { compute(); for (const id in C.got) if (!S.badges[id]) S.badges[id] = today; S.seen.lvl = C.lvl.i; persist(); }
   /* Enregistre, recalcule, et fête ce qui vient d'être gagné. */
   function commit(msg) {
+    saveLocal(); /* d'abord garder la saisie ; les calculs et l'affichage viennent après et ne peuvent plus la faire perdre */
     const before = C.pts || 0; compute();
     const news = []; for (const id in C.got) if (!S.badges[id]) { S.badges[id] = today; news.push(id); }
     let etape = false; if (SL.etapeReady(S, D, today) && S.etapeJour !== today && S.etape < 5) { S.etape++; S.etapeJour = today; etape = true; }
@@ -595,10 +640,12 @@
       const id = val('p_id'), g = num('p_g'), dr = num('p_d'), tot = num('p_tot'), ml = (g != null || dr != null) ? (g || 0) + (dr || 0) : tot;
       if (ml == null || ml < 0 || ml > 1000) return toast('Indique la quantité de lait (gauche et droit, ou le total).');
       const d = val('p_date') || today, t = val('p_t') || hm, min = num('p_min'), wasChrono = !id && !!S.chrono && sheetKind === 'pump';
-      const slot = SL.slotOf(S, t), avg = SL.slotAvg(S, D, today, 30)[slot], best = S.pumps.reduce((a, p) => Math.max(a, p.ml || 0), 0);
       const rec = { d, t, ml: r(ml), g: g != null || dr != null ? r(g || 0) : null, dr: g != null || dr != null ? r(dr || 0) : null, min: min ? r(min) : null };
-      if (id) Object.assign(S.pumps.find(z => z.id === id), rec); else { rec.id = SL.uid(); S.pumps.push(rec); }
+      const anc = id ? S.pumps.find(z => z.id === id) : null;
+      if (anc) Object.assign(anc, rec); else { rec.id = SL.uid(); S.pumps.push(rec); }
       if (wasChrono) S.chrono = null;
+      saveLocal(); /* le tirage est sur le téléphone avant tout le reste */
+      const moi = anc ? anc.id : rec.id, slot = SL.slotOf(S, t), avg = SL.slotAvg(S, D, today, 30)[slot], best = S.pumps.reduce((a, p) => p.id === moi ? a : Math.max(a, p.ml || 0), 0);
       closeSheet(); const lvl0 = C.lvl.i, bad0 = Object.keys(S.badges).length; commit();
       if (id) return toast('Tirage modifié');
       if (C.lvl.i > lvl0 || Object.keys(S.badges).length > bad0) return;
@@ -648,7 +695,13 @@
     },
     haTest: async () => { A.saveSet(); try { await ha('/api/'); toast('Liaison réussie avec Home Assistant'); } catch (e) { toast('Pas de réponse de Home Assistant (' + e.message + ').'); } }
   };
-  document.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (!t) { if (e.target.id === 'sheet' && sheetKind !== 'chrono' && sheetKind !== 'eauask') A.close(); return; } const f = A[t.dataset.a]; if (f) { e.preventDefault(); if (dialOpen && t.dataset.a !== 'add') setDial(false); f(t.dataset); } });
+  document.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (!t) { if (e.target.id === 'sheet' && sheetKind !== 'chrono' && sheetKind !== 'eauask') A.close(); return; } const f = A[t.dataset.a]; if (f) { e.preventDefault(); if (dialOpen && t.dataset.a !== 'add') setDial(false);
+      try { f(t.dataset); }
+      catch (err) { journal(err, 'action ' + t.dataset.a); saveLocal(); try { if (window.SLSync) window.SLSync.push(); } catch (x) {} try { closeSheet(); } catch (x) {} try { compute(); render(); } catch (x) {} toast('Un souci est survenu. Vérifie que ta saisie apparaît bien ; je suis prévenu automatiquement.'); }
+    } });
+  window.addEventListener('error', e => journal(e.error || e.message, 'page'));
+  window.addEventListener('unhandledrejection', e => journal(e, 'tâche de fond', true));
+  window.addEventListener('storage', e => { if (e.key === KEY + '.rev' && adopte()) { try { compute(); if (!sheetKind && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) render(); } catch (x) {} } });
 
   /* ---------- Démarrage ---------- */
   async function start() {
@@ -661,7 +714,7 @@
       if (S.sync.code && window.SLSync && window.SLSync.status().etat === 'refuse' && Date.now() % 5000 < 1000) window.SLSync.retry();
       const n = new Date(); if (SL.hm(n) !== hm && !sheetKind && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) { compute(); render(); eauAsk(); }
     }, 1000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { haPull(); if (!sheetKind) { compute(); render(); eauAsk(); } } });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { adopte(); haPull(); if (!sheetKind) { compute(); render(); eauAsk(); } } });
     haPull(); setTimeout(eauAsk, 1500);
     if (window.FB_CONFIG) import('./sync.js').then(m => m.start({
       getS: () => S, save: saveLocal, onPaired: () => { saveLocal(); toast('Téléphone relié !'); },
