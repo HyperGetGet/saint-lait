@@ -82,6 +82,21 @@ body.dial #dial{pointer-events:auto}body.dial #dial button{opacity:1;transform:n
 #dial button:nth-child(2){transition-delay:.03s}#dial button:nth-child(3){transition-delay:.06s}#dial button:nth-child(4){transition-delay:.09s}#dial button:nth-child(5){transition-delay:.12s}#dial button:nth-child(6){transition-delay:.15s}#dial button:nth-child(7){transition-delay:.18s}
 @media (prefers-reduced-motion:reduce){#dial button,#fab svg,#dialBg{transition:none}}
 .chipb{border:0;font:inherit;font-weight:800;font-size:14px;padding:9px 14px;border-radius:999px;background:var(--soft);color:var(--ink);cursor:pointer}.chipb.on{background:var(--acc);color:var(--accInk)}
+#scene{position:fixed;inset:0;z-index:-1;display:none;overflow:hidden}#scene svg{width:104%;height:104%;margin:-2%;display:block;filter:blur(1.4px)}body.paysage #scene{display:block}
+body.paysage{background:transparent;--bg:#F6EDE0;--card:#FFFDF8;--ink:#2F2536;--mut:#6E6258;--acc:#C24E1E;--accInk:#FFFFFF;--soft:#F8E4D2;--softInk:#8A3410;--warm:#FFF0C9;--warmInk:#3D2A00;--warmT:#7A4B00;--flame:#B93A1E;--flameBg:#FDE4DA;--ok:#E4F3DC;--okInk:#1F4A1B;--line:#EBDCCB;--gold:#E8A317;--shade:rgba(47,37,54,.45)}
+body.paysage.nuit{--bg:#0F1B33;--card:#1A2A4A;--ink:#EEF3FF;--mut:#A9B8D8;--acc:#F5B94A;--accInk:#2B1B00;--soft:#2A3F6B;--softInk:#EEF3FF;--warm:#17406B;--warmInk:#EEF3FF;--warmT:#FFD9A8;--flame:#2B1B00;--flameBg:#F5B94A;--ok:#1E4D3A;--okInk:#D7F5E4;--line:#2A3F6B;--gold:#F5B94A;--shade:rgba(5,10,22,.6)}
+body.paysage .card,body.paysage .bubble{box-shadow:0 6px 22px rgba(30,25,40,.14)}
+body.paysage #view>.row:nth-child(-n+2) h1,body.paysage #view>.row:nth-child(-n+2) .mut,body.paysage #view>.row:nth-child(-n+2)>.grow{color:var(--sceneInk,var(--ink));text-shadow:0 1px 3px var(--sceneHalo,transparent),0 0 14px var(--sceneHalo,transparent)}
+.scNu{animation:scNu linear infinite}@keyframes scNu{from{transform:translateX(-70px)}to{transform:translateX(calc(var(--scW,360px) + 110px))}}
+.scEt{animation:scEt ease-in-out infinite alternate}@keyframes scEt{from{opacity:.25}to{opacity:1}}
+.scHalo{animation:scHalo ease-in-out infinite alternate}@keyframes scHalo{from{opacity:.72}to{opacity:1}}
+.scAr{animation:scAr ease-in-out infinite alternate;transform-box:fill-box;transform-origin:50% 100%}@keyframes scAr{from{transform:rotate(-1.6deg)}to{transform:rotate(1.6deg)}}
+.scHe{animation:scHe ease-in-out infinite alternate}@keyframes scHe{from{transform:rotate(-5deg)}to{transform:rotate(5deg)}}
+.scLu{animation:scLu ease-in-out infinite alternate}@keyframes scLu{from{opacity:.08;transform:translate(0,0)}to{opacity:1;transform:translate(5px,-7px)}}
+.scPl{animation:scPl linear infinite}@keyframes scPl{from{transform:translate(0,0)}to{transform:translate(0,var(--scH))}}
+.scNe{animation:scNe linear infinite}@keyframes scNe{0%{transform:translate(0,0)}50%{transform:translate(8px,calc(var(--scH)/2))}100%{transform:translate(0,var(--scH))}}
+.scBr{animation:scBr ease-in-out infinite alternate}@keyframes scBr{from{transform:translateX(-110px)}to{transform:translateX(0)}}
+@media (prefers-reduced-motion:reduce){.scNu,.scEt,.scHalo,.scAr,.scHe,.scLu,.scPl,.scNe,.scBr{animation:none}}
 #toast{position:fixed;left:50%;bottom:164px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:800;font-size:14px;z-index:30;opacity:0;pointer-events:none;transition:opacity .3s;max-width:90%;text-align:center}
 #toast.on{opacity:1}
 /* Bébé */
@@ -107,6 +122,7 @@ svg text{font-family:inherit}
 </style>
 </head>
 <body>
+<div id="scene" aria-hidden="true"></div>
 <div id="app">
 <main id="view"></main>
 <div id="dialBg" data-a="dialClose"></div>
@@ -118,6 +134,7 @@ svg text{font-family:inherit}
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="config.js"></script>
 <script src="core.js"></script>
+<script src="scene.js"></script>
 <script src="oms.js"></script>
 <script src="bible.js"></script>
 <script src="app.js"></script>

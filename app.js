@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.5.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.6.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let S, D, now, today, hm, C = {}, view = 'accueil', arg = null, PH = {}, timer = null, sel = {}, sheetKind = null;
 
@@ -101,7 +101,7 @@
     const photo = S.photos.length ? PH['photo:' + S.photos[SL.diffDays('2026-01-01', today) % S.photos.length]] : null;
     const ins = SL.insights(S, D, today, hm);
     const pct = SL.jourPct(S, x), qs = SL.quests(S, D, today), todo = qs.filter(q => !q.done).slice(0, 3);
-    let o = '<div class="row" style="justify-content:flex-end;gap:6px;margin-bottom:-6px"><button class="ib" data-a="go" data-v="bible" aria-label="La Bible du lait">' + ic('livre', 20) + '</button><button class="ib" data-a="go" data-v="idees" aria-label="Boîte à idées">' + ic('ampoule', 20) + '</button><button class="ib" data-a="go" data-v="reglages" aria-label="Réglages">' + ic('reglage', 20) + '</button></div>';
+    let o = '<div class="row" style="justify-content:flex-end;gap:6px;margin-bottom:-6px"><span class="grow s sb">' + meteoTxt() + '</span><button class="ib" data-a="go" data-v="bible" aria-label="La Bible du lait">' + ic('livre', 20) + '</button><button class="ib" data-a="go" data-v="idees" aria-label="Boîte à idées">' + ic('ampoule', 20) + '</button><button class="ib" data-a="go" data-v="reglages" aria-label="Réglages">' + ic('reglage', 20) + '</button></div>';
     o += '<div class="row">' + mascot(mood.m, 56) + '<div class="grow"><h1>' + salut + (S.set.prenom ? ' ' + esc(S.set.prenom) : '') + '</h1><div class="s sb mut">' + esc(C.lvl.nom) + ' · grade ' + C.lvl.i + ' sur ' + C.lvl.total + '</div></div>' +
       '<button class="chip" data-a="go" data-v="trophees" aria-label="Série de ' + fl.cur + ' jours">' + ic('flamme', 18) + fl.cur + ' j</button></div>';
     o += '<div class="bubble">' + esc(mood.t) + '</div>';
@@ -184,6 +184,20 @@
       '<button class="btn pri big" data-a="consoNow">Je viens de les changer</button><button class="btn" data-a="consoSave">Enregistrer cette date</button>' + (c.suivi ? '<button class="btn ghost" data-a="consoStop">Ne plus suivre cette pièce</button>' : '') +
       '<div class="xs sb mut">La durée est un repère : la notice de ton tire-lait donne le rythme exact pour ton modèle.</div>', 'conso');
   }
+  /* Thème « Paysage » : le décor plein écran derrière l'appli, redessiné quand la minute, la météo ou la taille de l'écran change. */
+  let sceneKey = '';
+  function sceneDraw() {
+    const pay = S.set.theme === 'paysage' && !!window.SLScene; document.body.classList.toggle('paysage', pay); if (!pay) return;
+    const sun = SL.sun(now, S.set.lat, S.set.lon), m = now.getHours() * 60 + now.getMinutes(), met = SLScene.meteo(), E = SLScene.etat(m, sun.lever, sun.coucher, met);
+    const H = 780, W = Math.max(360, Math.min(1700, Math.round(H * window.innerWidth / Math.max(320, window.innerHeight)))), key = [m, met ? met.t : 0, W].join('|');
+    if (key !== sceneKey) {
+      sceneKey = key; $('#scene').innerHTML = SLScene.svg(E, W, H, Date.now() / 1000, { horizon: 0.27, ancre: 'xMidYMin', sansHerbe: true }); $('#scene').firstChild.style.setProperty('--scW', W + 'px');
+      document.body.style.setProperty('--sceneInk', E.encre); document.body.style.setProperty('--sceneHalo', E.sombre ? 'rgba(0,0,0,.7)' : 'rgba(255,255,255,.85)');
+    }
+    SLScene.meteoMaj(S.set.lat, S.set.lon, () => { sceneKey = ''; render(); });
+  }
+  const meteoTxt = () => { if (S.set.theme !== 'paysage' || !window.SLScene) return ''; const m = SLScene.meteo(); return m ? Math.round(m.temp) + ' °C · ' + SLScene.tempsNom[SLScene.temps(m.code)] : ''; };
+  window.addEventListener('resize', () => { if (S && S.set.theme === 'paysage') { sceneKey = ''; sceneDraw(); } });
   /* Biberons : libellé d'une ligne (marque, note) et décompte du jour par lait. */
   const bibLab = b => esc(SL.bibNom(b)) + (b.note ? ' · ' + esc(b.note) : '');
   const bibSum = (liste, cls) => { const R = SL.bibResume(liste); return R.length && (R.length > 1 || !R[0].mat) ? '<div class="' + cls + '">' + R.map(x => x.n + ' ' + esc(x.nom)).join(' · ') + '</div>' : ''; };
@@ -248,7 +262,7 @@
     if (x.water < exp - C.goal / 8 && hm >= '08:30') aide = 'Elle est en retard sur son eau (' + SL.fmtL(x.water) + ' sur ' + SL.fmtL(C.goal) + '). Apporte-lui un grand verre sans rien dire, c\'est le meilleur rappel.';
     else if (retardT) aide = 'Son tirage de ' + SL.fmtH(retardT.c) + ' n\'est pas encore noté. Prends ' + B + ' le temps qu\'elle tire, même dix minutes.';
     else if (x.n >= S.set.tiragesReq) aide = 'Elle a fait tous ses tirages aujourd\'hui. Un mot gentil ce soir, et sa série continue.';
-    let o = '<div class="row">' + mascot(C.nuit ? 'dodo' : 'content', 56) + '<div class="grow"><h1>' + salut + ' ' + esc(nom) + '</h1><div class="s sb mut">' + esc(B) + ', ' + ageTxt(today) + '</div></div></div>';
+    let o = '<div class="row">' + mascot(C.nuit ? 'dodo' : 'content', 56) + '<div class="grow"><h1>' + salut + ' ' + esc(nom) + '</h1><div class="s sb mut">' + esc(B) + ', ' + ageTxt(today) + (meteoTxt() ? ' · ' + meteoTxt() : '') + '</div></div></div>';
     o += '<div class="card acc"><div class="row"><div class="grow"><div class="s sb">Biberons du jour</div><div class="big">' + (bd.mat + bd.inf) + ' ml</div><div class="s sb">' + bd.liste.length + ' biberon' + (bd.liste.length > 1 ? 's' : '') + (bd.mat ? ' · dont ' + bd.mat + ' ml du lait de ' + esc(who) : '') + '</div>' + bibSum(bd.liste, 's sb') + '</div></div><button class="btn inv big" data-a="bibForm">' + ic('plus', 20) + 'Noter un biberon</button></div>';
     o += bibQuick();
     o += transCard();
@@ -392,7 +406,7 @@
     o += '<div class="card"><h2>Nous</h2><div class="g2">' + f('Prénom de la maman', 's_prenom', s.prenom) + f('Prénom du papa', 's_papa', s.papa || '') + f('Prénom du bébé', 's_bebe', s.bebe) + f('Date de naissance', 's_naissance', s.naissance, 'date') + f('Ton poids (kg)', 's_poids', s.poids, 'number', 'inputmode="numeric"') + '</div><label class="row sb"><input type="checkbox" id="s_reduc" style="width:24px;min-height:24px"' + (s.reduction ? ' checked' : '') + '><span class="grow">J\'ai eu une réduction ou une chirurgie mammaire<br><span class="xs mut">Les conseils et les messages en tiennent compte.</span></span></label></div>';
     o += '<div class="card"><h2>Eau</h2><div class="g3">' + f('Marge (%)', 's_marge', s.marge, 'number', 'inputmode="numeric" min="0" max="30"') + f('Verre (ml)', 's_verre', s.verre, 'number', 'inputmode="numeric"') + f('Gourde (ml)', 's_gourde', s.gourde, 'number', 'inputmode="numeric"') + '</div><div class="g2">' + f('Une gorgée (ml)', 's_gorgee', s.gorgee, 'number', 'inputmode="numeric"') + f('Ou : gorgées pour vider la gourde', 's_ggcal', '', 'number', 'inputmode="numeric" placeholder="pour calibrer"') + '</div><div class="s sb mut">Objectif actuel : ' + SL.fmtL(C.goal) + ' par jour (besoin ' + SL.fmtL(SL.waterBase(S)) + ' + marge).</div></div>';
     o += '<div class="card"><h2>Tirages</h2>' + f('Mes horaires de tirage (séparés par des virgules)', 's_creneaux', s.creneaux.join(', ')) + '<div class="g3">' + f('Tirages pour valider un jour', 's_req', s.tiragesReq, 'number', 'inputmode="numeric" min="1" max="10"') + f('Durée visée (min)', 's_duree', s.dureeCible, 'number', 'inputmode="numeric"') + f('Premier tirage avant', 's_premier', s.premierAvant, 'time') + '</div><button class="btn" data-a="go" data-v="tirages">Mes pièces du tire-lait (dates et compteurs)</button></div>';
-    o += '<div class="card"><h2>Apparence</h2><label class="f">Thème<select id="s_theme">' + [['soleil', 'Automatique : Nuit bleue du coucher au lever du soleil'], ['horaires', 'Automatique : Nuit bleue de 20 h à 7 h'], ['douceur', 'Toujours Douceur'], ['nuit', 'Toujours Nuit bleue']].map(a => '<option value="' + a[0] + '"' + (s.theme === a[0] ? ' selected' : '') + '>' + a[1] + '</option>').join('') + '</select></label>' +
+    o += '<div class="card"><h2>Apparence</h2><label class="f">Thème<select id="s_theme">' + [['soleil', 'Automatique : Nuit bleue du coucher au lever du soleil'], ['horaires', 'Automatique : Nuit bleue de 20 h à 7 h'], ['douceur', 'Toujours Douceur'], ['nuit', 'Toujours Nuit bleue'], ['paysage', 'Paysage vivant : le ciel suit l\'heure et la météo']].map(a => '<option value="' + a[0] + '"' + (s.theme === a[0] ? ' selected' : '') + '>' + a[1] + '</option>').join('') + '</select></label>' +
       '<div class="s b mut">Photos de fond (accueil) : ' + S.photos.length + ' sur 6</div><div class="g3">' + S.photos.map(id => '<button data-a="photoDel" data-id="' + id + '" aria-label="Retirer cette photo" style="position:relative"><img src="' + (PH['photo:' + id] || '') + '" alt="" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:14px"></button>').join('') + '</div><label class="btn">' + ic('photo', 20) + 'Ajouter une photo de fond<input type="file" accept="image/*" id="f_photo" hidden></label>' +
       '<div class="s b mut">Le visage de ' + esc(s.bebe) + ' à la place du petit dessin</div><div class="g3">' + [['jour', 'Réveillé'], ['nuit', 'Endormi'], ['fete', 'Grand sourire']].map(a => '<label class="btn" style="flex-direction:column;padding:10px;border-radius:18px;min-height:96px">' + (PH['face:' + a[0]] ? '<img src="' + PH['face:' + a[0]] + '" alt="" width="48" height="48" style="border-radius:999px;object-fit:cover">' : ic('photo', 28)) + '<span class="xs">' + a[1] + '</span><input type="file" accept="image/*" data-face="' + a[0] + '" hidden></label>').join('') + '</div>' + (Object.keys(S.faces).length ? '<button class="btn ghost s" data-a="faceDel">Revenir au petit dessin</button>' : '') + '<div class="xs sb mut">Les photos restent uniquement sur ce téléphone.</div></div>';
     o += '<div class="card"><h2>Mes données</h2><label class="btn pri">Importer un fichier (historique Baby Tracker ou sauvegarde)<input type="file" accept=".json,application/json" id="f_import" hidden></label><button class="btn" data-a="export">Exporter une sauvegarde</button><div class="xs sb mut">' + S.pumps.length + ' tirages, ' + S.feeds.length + ' tétées, ' + S.growth.length + ' mesures, ' + S.water.length + ' prises d\'eau. Tout est enregistré sur ce téléphone, rien n\'est envoyé sur Internet.</div></div>';
@@ -420,7 +434,7 @@
   const VIEWS = { accueil: vAccueil, tirages: vTirages, eau: vEau, leo: vLeo, trophees: vTrophees, bible: vBible, fiche: vFiche, idees: vIdees, reglages: vReglages };
   const TABS_ALL = [['accueil', 'maison', 'Accueil'], ['tirages', 'biberon', 'Tirages'], ['eau', 'goutte', 'Eau'], ['leo', 'bebe', ''], ['trophees', 'medaille', 'Trophées']];
   function render() {
-    document.body.classList.toggle('nuit', C.nuit);
+    document.body.classList.toggle('nuit', C.nuit); sceneDraw();
     document.documentElement.style.setProperty('--bar', C.nuit ? '#6C8BC9' : '#9F86DC');
     const mt = document.querySelector('meta[name=theme-color]'); if (mt) mt.content = C.nuit ? '#0F1B33' : '#F5F0FB';
     $('#view').innerHTML = (VIEWS[view] || vAccueil)();

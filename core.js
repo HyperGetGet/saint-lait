@@ -224,9 +224,10 @@
   SL.bibResume = liste => { const m = {}, ord = []; for (const b of liste) { const n = SL.bibNom(b); if (!m[n]) { m[n] = { nom: n, n: 0, ml: 0, mat: b.type === 'maternel' ? 1 : 0 }; ord.push(m[n]); } m[n].n++; m[n].ml += b.ml || 0; } return ord.sort((a, c) => (c.mat - a.mat) || (c.n - a.n)); };
   /* Les 3 quantités de biberon les plus données ces 30 derniers jours (par type de lait, et par marque quand elle a assez d'historique). */
   SL.bibFreq = (S, today, type, marque) => {
-    const lim = SL.addDays(today, -30), mat = type === 'maternel', compte = f => { const n = {}; for (const b of S.bottles) if (b.d >= lim && (b.type === 'maternel') === mat && b.ml > 0 && f(b)) n[b.ml] = (n[b.ml] || 0) + 1; return n; };
-    let n = marque ? compte(b => b.marque === marque) : {};
-    if (Object.keys(n).reduce((a, k) => a + n[k], 0) < 3) n = compte(() => true);
+    const mat = type === 'maternel', tot = n => Object.keys(n).reduce((a, k) => a + n[k], 0), compte = (jours, f) => { const lim = SL.addDays(today, -jours), n = {}; for (const b of S.bottles) if (b.d >= lim && (b.type === 'maternel') === mat && b.ml > 0 && f(b)) n[b.ml] = (n[b.ml] || 0) + 1; return n; };
+    let n = marque ? compte(10, b => b.marque === marque) : {};
+    if (tot(n) < 5) n = compte(10, () => true);
+    if (tot(n) < 5) n = compte(30, () => true);
     const top = Object.keys(n).map(Number).sort((a, c) => n[c] - n[a] || a - c).slice(0, 3);
     for (const d of [90, 120, 60, 150]) if (top.length < 3 && top.indexOf(d) < 0) top.push(d);
     return top.sort((a, c) => a - c);
@@ -358,7 +359,7 @@
     const t = S.set.theme, m = now.getHours() * 60 + now.getMinutes();
     if (t === 'douceur') return false; if (t === 'nuit') return true;
     if (t === 'horaires') return m >= 20 * 60 || m < 7 * 60;
-    const s = SL.sun(now, S.set.lat, S.set.lon); return m < s.lever || m >= s.coucher;
+    const s = SL.sun(now, S.set.lat, S.set.lon); if (t === 'paysage') return m < s.lever - 25 || m >= s.coucher + 25; return m < s.lever || m >= s.coucher;
   };
 
   /* ---------- Import (fichier préparé depuis l'export Baby Tracker, ou sauvegarde) ---------- */
