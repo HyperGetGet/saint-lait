@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.8.2', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.8.3', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let S, D, now, today, hm, C = {}, view = 'accueil', arg = null, PH = {}, timer = null, sel = {}, sheetKind = null;
 
@@ -668,8 +668,20 @@
       onStatus: () => { if (sheetKind || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) return; if (view === 'reglages' || view === 'accueil') render(); },
       onRemote: n => { if (!n) return; compute(); for (const id in C.got) if (!S.badges[id]) S.badges[id] = today; S.seen.lvl = Math.max(S.seen.lvl || 0, C.lvl.i); saveLocal(); if (!sheetKind && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) render(); }
     })).catch(() => {});
-    try { if ('serviceWorker' in navigator) { let fait = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!fait && !sheetKind) { fait = true; location.reload(); } }); } } catch (e) {}
-    try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
+    /* Mise à jour automatique, même si l'appli n'est jamais vraiment fermée (seulement réduite) :
+       on redemande au serveur s'il y a une nouvelle version à chaque retour au premier plan, au retour du réseau et toutes les 30 minutes ;
+       dès qu'elle est prête, l'appli se recharge toute seule, au premier moment où on n'est pas en train de saisir quelque chose. */
+    try { if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      const avait = !!navigator.serviceWorker.controller; let aRecharger = false;
+      const recharge = () => { if (!aRecharger || sheetKind || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return; aRecharger = false; location.reload(); };
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (avait) { aRecharger = true; recharge(); } });
+      setInterval(recharge, 2000);
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        const verif = () => { try { reg.update().catch(() => {}); } catch (e) {} };
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) verif(); });
+        window.addEventListener('online', verif); setInterval(verif, 30 * 60000);
+      }).catch(() => {});
+    } } catch (e) {}
   }
   window.SaintLait = { hist: () => [histWant(), hSkip, hReal()], get state() { return S; }, eauAsk, refresh: () => { compute(); render(); } };
   start();
