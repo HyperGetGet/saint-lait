@@ -24,7 +24,7 @@
   ];
 
   SL.defaults = today => ({
-    v: 1, start: today, etape: 1, pumps: [], feeds: [], water: [], growth: [], bottles: [], daySplit: {},
+    v: 1, start: today, etape: 1, pumps: [], feeds: [], water: [], growth: [], bottles: [], alcool: [], daySplit: {},
     checks: {}, badges: {}, ideas: [], pieces: null, chrono: null, seen: {}, profil: 'maman', sync: { last: 0, h: {}, init: false, mh: null },
     set: {
       prenom: '', papa: '', laits: [], transition: null, bebe: 'Bébé', naissance: today, poids: 70, reduction: false, marge: 15, gourde: 750, verre: 250, gorgee: 20,
@@ -43,10 +43,24 @@
     for (const p of S.pumps) { const x = get(p.d); x.pumps.push(p); x.ml += p.ml || 0; x.n++; }
     for (const f of S.feeds) get(f.d).feeds.push(f);
     for (const w of S.water) { const x = get(w.d); x.water += w.ml; x.wn.push(w); }
-    for (const d in D) D[d].pumps.sort((a, b) => a.t < b.t ? -1 : 1);
+    /* Pause alcool : un créneau de tirage qui tombe pendant la pause (de 2 h avant le dernier verre jusqu'à la fin du délai) est « excusé » : il ne casse pas la série. */
+    for (const a of S.alcool || []) { const t0 = SL.alcDebut(a).getTime() - 120 * 60000, t1 = SL.alcFin(a).getTime();
+      for (const d of [SL.addDays(a.d, -1), a.d, SL.addDays(a.d, 1)]) S.set.creneaux.forEach((c, i) => { const t = SL.parse(d).getTime() + SL.min(c) * 60000; if (t >= t0 && t < t1) { const x = get(d); (x.excS = x.excS || {})[i] = 1; } }); }
+    for (const d in D) { D[d].pumps.sort((a, b) => a.t < b.t ? -1 : 1); D[d].exc = D[d].excS ? Object.keys(D[d].excS).length : 0; }
     return D;
   };
-  const EMPTY = { pumps: [], feeds: [], wn: [], water: 0, ml: 0, n: 0 };
+  const EMPTY = { pumps: [], feeds: [], wn: [], water: 0, ml: 0, n: 0, exc: 0 };
+  /* Nombre de tirages demandés ce jour-là (les créneaux excusés par une pause alcool ne comptent pas). */
+  SL.req = (S, x) => Math.max(0, S.set.tiragesReq - ((x && x.exc) || 0));
+  /* ---------- Pause alcool ----------
+     Délai après le dernier verre avant que le lait soit de nouveau bon à donner, selon le nombre de verres :
+     1 verre 3 h, 2 verres 5 h, 3 verres 8 h (haut des fourchettes du CDC : 2-3 h, 4-5 h, 6-8 h), 4 verres ou plus 12 h (repère d'Alcool Info Service pour une soirée). */
+  SL.ALC = [0, 180, 300, 480, 720];
+  SL.alcDelai = n => SL.ALC[Math.max(1, Math.min(4, Math.round(n) || 1))];
+  SL.alcDebut = a => new Date(SL.parse(a.d).getTime() + SL.min(a.t) * 60000);
+  SL.alcFin = a => new Date(SL.alcDebut(a).getTime() + SL.alcDelai(a.n) * 60000);
+  SL.alcActif = (S, now) => { let best = null; for (const a of S.alcool || []) { const f = SL.alcFin(a); if (SL.alcDebut(a) <= now && f > now && (!best || f > best.fin)) best = { a, fin: f }; } if (!best) return null; best.finD = SL.ymd(best.fin); best.finT = SL.hm(best.fin); best.reste = Math.ceil((best.fin - now) / 60000); return best; };
+  SL.alcDans = (S, d, t) => { const x = SL.parse(d).getTime() + SL.min(t) * 60000; return (S.alcool || []).some(a => x >= SL.alcDebut(a).getTime() && x < SL.alcFin(a).getTime()); };
   SL.day = (D, d) => D[d] || EMPTY;
   /* Production : les 7 derniers jours (aujourd'hui compris, encore en cours) face aux mêmes jours une semaine plus tôt.
      Les totaux ne comparent que les 6 journées terminées, pour ne pas pénaliser la journée en cours. */
@@ -63,7 +77,7 @@
   };
 
   /* ---------- Flamme ---------- */
-  SL.dayValid = (S, x) => !!x && x.n >= S.set.tiragesReq && x.water >= SL.waterGoal(S) * S.set.eauPct / 100;
+  SL.dayValid = (S, x) => !!x && x.n >= SL.req(S, x) && x.water >= SL.waterGoal(S) * S.set.eauPct / 100;
   SL.flame = (S, D, today) => {
     let cur = 0, rec = 0, ind = 0; const saved = [];
     for (let d = S.start; d < today; d = SL.addDays(d, 1)) {
@@ -81,7 +95,7 @@
     const monday = SL.addDays(today, -((SL.parse(today).getDay() + 6) % 7));
     const wk = [0, 1, 2, 3, 4, 5, 6].map(i => { const d = SL.addDays(monday, i); return { d, etat: d > today ? 'futur' : d === today ? (ok ? 'ok' : 'encours') : d < S.start ? 'avant' : SL.dayValid(S, D[d]) ? 'ok' : saved.includes(d) ? 'sauve' : 'non' }; });
     return { cur: cur + (ok ? 1 : 0), base: cur, ok, ind, rec: Math.max(rec, cur + (ok ? 1 : 0)), week: wk,
-      manque: { tirages: Math.max(0, S.set.tiragesReq - x.n), eau: Math.max(0, Math.ceil((goal - x.water) / 50) * 50) } };
+      manque: { tirages: Math.max(0, SL.req(S, x) - x.n), eau: Math.max(0, Math.ceil((goal - x.water) / 50) * 50) } };
   };
 
   /* ---------- Objectifs du jour ---------- */
@@ -101,7 +115,7 @@
   SL.questDone = (S, D, q, date) => {
     const x = SL.day(D, date), ck = (S.checks[date] || {})[q.id];
     switch (q.id) {
-      case 'q_tirages': return x.n >= S.set.tiragesReq;
+      case 'q_tirages': return x.n >= SL.req(S, x);
       case 'q_eau': return x.water >= SL.waterGoal(S) * S.set.eauPct / 100;
       case 'q_verre': return x.n > 0 && x.pumps.every(p => x.wn.some(w => Math.abs(SL.min(w.t) - SL.min(p.t)) <= 45));
       case 'q_matin': { const f = x.pumps.find(p => p.t >= '04:00'); return !!f && f.t < S.set.premierAvant; }
@@ -113,7 +127,7 @@
   };
   SL.questProg = (S, D, q, date) => {
     const x = SL.day(D, date);
-    if (q.id === 'q_tirages') return Math.min(x.n, S.set.tiragesReq) + ' sur ' + S.set.tiragesReq;
+    if (q.id === 'q_tirages') return Math.min(x.n, SL.req(S, x)) + ' sur ' + SL.req(S, x);
     if (q.id === 'q_eau') return SL.fmtL(x.water) + ' sur ' + SL.fmtL(SL.waterGoal(S));
     if (q.id === 'q_verre' && x.n) return x.pumps.filter(p => x.wn.some(w => Math.abs(SL.min(w.t) - SL.min(p.t)) <= 45)).length + ' sur ' + x.n;
     return '';
@@ -217,7 +231,7 @@
   SL.avgDays = (D, from, to) => { const a = []; for (let d = from; d <= to; d = SL.addDays(d, 1)) if (D[d] && D[d].n) a.push(D[d]); return { ml: SL.mean(a.map(x => x.ml)), n: SL.mean(a.map(x => x.n)), jours: a.length, liste: a }; };
 
   /* Biberon du jour : se remplit avec les tirages et l'eau de la journée (0 à 100). */
-  SL.jourPct = (S, x) => Math.round((Math.min(1, x.n / S.set.tiragesReq) + Math.min(1, x.water / (SL.waterGoal(S) * S.set.eauPct / 100))) * 50);
+  SL.jourPct = (S, x) => Math.round((Math.min(1, SL.req(S, x) ? x.n / SL.req(S, x) : 1) + Math.min(1, x.water / (SL.waterGoal(S) * S.set.eauPct / 100))) * 50);
 
   /* Biberons : nom affiché (lait maternel, marque, ou « lait infantile » si la marque n'est pas notée) et décompte par lait. */
   SL.bibNom = b => b.type === 'maternel' ? 'lait maternel' : (b.marque || 'lait infantile');
@@ -341,7 +355,7 @@
     const x = SL.day(D, today), late = x.water < SL.waterExpected(S, hm) - SL.waterGoal(S) / 8;
     if (S.chrono) return { m: 'boit', t: 'Miam. Pense à masser, et à ton verre d\'eau.' };
     if (late && hm >= '08:30' && hm < '22:00') return { m: 'soif', t: 'J\'ai soif pour toi, maman ! Un grand verre et on est quittes.' };
-    if (x.n >= S.set.tiragesReq && x.water >= SL.waterGoal(S) * S.set.eauPct / 100) return { m: 'fete', t: 'Journée parfaite ! Tu es la meilleure.' };
+    if (x.n >= SL.req(S, x) && x.water >= SL.waterGoal(S) * S.set.eauPct / 100) return { m: 'fete', t: 'Journée parfaite ! Tu es la meilleure.' };
     if (nuit) return { m: 'dodo', t: 'Chut... on se repose. Tu as bien travaillé aujourd\'hui.' };
     const i = (SL.diffDays('2026-01-01', today) + x.n) % SL.MOTS.length;
     return { m: 'content', t: SL.MOTS[(i + SL.MOTS.length) % SL.MOTS.length] };
@@ -385,7 +399,7 @@
   };
 
   /* ---------- Synchronisation entre téléphones (calculs purs, testables sans réseau) ---------- */
-  SL.KINDS = { p: 'pumps', f: 'feeds', w: 'water', g: 'growth', b: 'bottles', i: 'ideas' };
+  SL.KINDS = { p: 'pumps', f: 'feeds', w: 'water', g: 'growth', b: 'bottles', i: 'ideas', a: 'alcool' };
   SL.SHARED = ['prenom', 'papa', 'laits', 'transition', 'bebe', 'naissance', 'poids', 'reduction', 'marge', 'gourde', 'verre', 'gorgee', 'creneaux', 'tiragesReq', 'eauPct', 'dureeCible', 'premierAvant'];
   SL.hash = o => { const s = typeof o === 'string' ? o : JSON.stringify(o, Object.keys(o).sort()); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
   const clean = r => { const o = JSON.parse(JSON.stringify(r)); delete o.id; return o; };
