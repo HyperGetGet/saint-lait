@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.7.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.7.1', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let S, D, now, today, hm, C = {}, view = 'accueil', arg = null, PH = {}, timer = null, sel = {}, sheetKind = null;
 
@@ -267,7 +267,8 @@
     if (x.water < exp - C.goal / 8 && hm >= '08:30') aide = 'Elle est en retard sur son eau (' + SL.fmtL(x.water) + ' sur ' + SL.fmtL(C.goal) + '). Apporte-lui un grand verre sans rien dire, c\'est le meilleur rappel.';
     else if (retardT) aide = 'Son tirage de ' + SL.fmtH(retardT.c) + ' n\'est pas encore noté. Prends ' + B + ' le temps qu\'elle tire, même dix minutes.';
     else if (x.n >= S.set.tiragesReq) aide = 'Elle a fait tous ses tirages aujourd\'hui. Un mot gentil ce soir, et sa série continue.';
-    let o = '<div class="row">' + mascot(C.nuit ? 'dodo' : 'content', 56) + '<div class="grow"><h1>' + salut + ' ' + esc(nom) + '</h1><div class="s sb mut">' + esc(B) + ', ' + ageTxt(today) + (meteoTxt() ? ' · ' + meteoTxt() : '') + '</div></div></div>' + (S.set.theme === 'paysage' ? '<div class="vue" aria-hidden="true"></div>' : '');
+    let o = '<div class="row" style="justify-content:flex-end;gap:6px;margin-bottom:-6px"><span class="grow s sb">' + meteoTxt() + '</span><button class="ib" data-a="go" data-v="bible" aria-label="La Bible du lait">' + ic('livre', 20) + '</button><button class="ib" data-a="go" data-v="idees" aria-label="Boîte à idées">' + ic('ampoule', 20) + '</button><button class="ib" data-a="go" data-v="reglages" aria-label="Réglages">' + ic('reglage', 20) + '</button></div>';
+    o += '<div class="row">' + mascot(C.nuit ? 'dodo' : 'content', 56) + '<div class="grow"><h1>' + salut + ' ' + esc(nom) + '</h1><div class="s sb mut">' + esc(B) + ', ' + ageTxt(today) + '</div></div></div>' + (S.set.theme === 'paysage' ? '<div class="vue" aria-hidden="true"></div>' : '');
     o += '<div class="card acc"><div class="row"><div class="grow"><div class="s sb">Biberons du jour</div><div class="big">' + (bd.mat + bd.inf) + ' ml</div><div class="s sb">' + bd.liste.length + ' biberon' + (bd.liste.length > 1 ? 's' : '') + (bd.mat ? ' · dont ' + bd.mat + ' ml du lait de ' + esc(who) : '') + '</div>' + bibSum(bd.liste, 's sb') + '</div></div><button class="btn inv big" data-a="bibForm">' + ic('plus', 20) + 'Noter un biberon</button></div>';
     o += bibQuick();
     o += transCard();
@@ -277,7 +278,6 @@
     o += parcoursCard(true);
     o += factCard(null);
     o += '<div class="g2"><button class="btn" data-a="growForm">' + ic('plus', 20) + 'Mesure</button><button class="btn" data-a="feedForm">Tétée de nuit</button></div>';
-    o += '<div class="g3"><button class="btn" data-a="go" data-v="bible">' + ic('livre', 20) + 'Bible</button><button class="btn" data-a="go" data-v="idees">' + ic('ampoule', 20) + 'Idées</button><button class="btn" data-a="go" data-v="reglages">' + ic('reglage', 20) + 'Réglages</button></div>';
     return o;
   }
   function qRow(z) {
