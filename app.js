@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.6.1', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.6.2', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let S, D, now, today, hm, C = {}, view = 'accueil', arg = null, PH = {}, timer = null, sel = {}, sheetKind = null;
 
@@ -186,14 +186,17 @@
       '<div class="xs sb mut">La durée est un repère : la notice de ton tire-lait donne le rythme exact pour ton modèle.</div>', 'conso');
   }
   /* Thème « Paysage » : le décor plein écran derrière l'appli, redessiné quand la minute, la météo ou la taille de l'écran change. */
-  let sceneKey = '';
+  let sceneKey = '', sceneHz = 186;
   function sceneDraw() {
     const pay = S.set.theme === 'paysage' && !!window.SLScene; document.body.classList.toggle('paysage', pay); if (!pay) return;
     const sun = SL.sun(now, S.set.lat, S.set.lon), m = now.getHours() * 60 + now.getMinutes(), met = SLScene.meteo(), E = SLScene.etat(m, sun.lever, sun.coucher, met);
     /* Le dessin garde la même échelle sur tous les écrans (360 unités = la largeur de l'appli) : l'horizon tombe toujours dans la « fenêtre » de l'accueil. */
-    const ech = Math.min(window.innerWidth, 480) / 360, W = Math.max(360, Math.round(window.innerWidth / ech)), H = Math.max(400, Math.ceil(window.innerHeight / ech)), niv = C.x.n >= S.set.tiragesReq ? 2 : C.x.n > 0 ? 1 : 0, key = [m, met ? met.t : 0, W, H, niv].join('|');
+    const ech = Math.min(window.innerWidth, 480) / 360, W = Math.max(360, Math.round(window.innerWidth / ech)), H = Math.max(400, Math.ceil(window.innerHeight / ech)), niv = C.x.n >= S.set.tiragesReq ? 2 : C.x.n > 0 ? 1 : 0;
+    /* L'horizon se cale sur la « fenêtre » de l'accueil, où qu'elle tombe (l'en-tête n'a pas la même hauteur chez Mathilde et chez Gaétan). */
+    const vue = document.querySelector('#view .vue'); if (vue) sceneHz = Math.round(vue.getBoundingClientRect().top + window.scrollY + vue.offsetHeight * 0.42);
+    const hzU = Math.round(sceneHz / ech), key = [m, met ? met.t : 0, W, H, niv, hzU].join('|');
     if (key !== sceneKey) {
-      sceneKey = key; $('#scene').innerHTML = SLScene.svg(E, W, H, Date.now() / 1000, { horizonY: 172, ancre: 'xMidYMin', sansHerbe: true, fontaine: niv }); $('#scene').firstChild.style.setProperty('--scW', W + 'px');
+      sceneKey = key; $('#scene').innerHTML = SLScene.svg(E, W, H, Date.now() / 1000, { horizonY: hzU, ancre: 'xMidYMin', sansHerbe: true, fontaine: niv }); $('#scene').firstChild.style.setProperty('--scW', W + 'px');
       document.body.style.setProperty('--sceneInk', E.encre); document.body.style.setProperty('--sceneHalo', E.sombre ? 'rgba(0,0,0,.7)' : 'rgba(255,255,255,.85)');
     }
     SLScene.meteoMaj(S.set.lat, S.set.lon, () => { sceneKey = ''; render(); });
@@ -436,12 +439,13 @@
   const VIEWS = { accueil: vAccueil, tirages: vTirages, eau: vEau, leo: vLeo, trophees: vTrophees, bible: vBible, fiche: vFiche, idees: vIdees, reglages: vReglages };
   const TABS_ALL = [['accueil', 'maison', 'Accueil'], ['tirages', 'biberon', 'Tirages'], ['eau', 'goutte', 'Eau'], ['leo', 'bebe', ''], ['trophees', 'medaille', 'Trophées']];
   function render() {
-    document.body.classList.toggle('nuit', C.nuit); sceneDraw();
+    document.body.classList.toggle('nuit', C.nuit); document.body.classList.toggle('paysage', S.set.theme === 'paysage' && !!window.SLScene);
     document.documentElement.style.setProperty('--bar', C.nuit ? '#6C8BC9' : '#9F86DC');
     const mt = document.querySelector('meta[name=theme-color]'); if (mt) mt.content = C.nuit ? '#0F1B33' : '#F5F0FB';
     $('#view').innerHTML = (VIEWS[view] || vAccueil)();
     const TABS = S.profil === 'papa' ? TABS_ALL.filter(t => t[0] !== 'eau') : TABS_ALL; $('#nav').style.gridTemplateColumns = 'repeat(' + TABS.length + ',minmax(0,1fr))';
     $('#nav').innerHTML = TABS.map(t => '<button class="' + (view === t[0] ? 'on' : '') + '" data-a="go" data-v="' + t[0] + '"' + (view === t[0] ? ' aria-current="page"' : '') + '>' + ic(t[1]) + esc(t[2] || S.set.bebe) + '</button>').join('');
+    sceneDraw();
     const fb = $('#fab'); if (fb) { if (!fb.firstChild) fb.innerHTML = ic('plus', 30); const cache = view === 'reglages' || view === 'idees' || view === 'fiche'; fb.style.display = cache ? 'none' : ''; if (cache && dialOpen) { dialOpen = false; document.body.classList.remove('dial'); } }
     histSync();
   }
