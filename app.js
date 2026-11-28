@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.6.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.6.1', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let S, D, now, today, hm, C = {}, view = 'accueil', arg = null, PH = {}, timer = null, sel = {}, sheetKind = null;
 
@@ -104,6 +104,7 @@
     let o = '<div class="row" style="justify-content:flex-end;gap:6px;margin-bottom:-6px"><span class="grow s sb">' + meteoTxt() + '</span><button class="ib" data-a="go" data-v="bible" aria-label="La Bible du lait">' + ic('livre', 20) + '</button><button class="ib" data-a="go" data-v="idees" aria-label="Boîte à idées">' + ic('ampoule', 20) + '</button><button class="ib" data-a="go" data-v="reglages" aria-label="Réglages">' + ic('reglage', 20) + '</button></div>';
     o += '<div class="row">' + mascot(mood.m, 56) + '<div class="grow"><h1>' + salut + (S.set.prenom ? ' ' + esc(S.set.prenom) : '') + '</h1><div class="s sb mut">' + esc(C.lvl.nom) + ' · grade ' + C.lvl.i + ' sur ' + C.lvl.total + '</div></div>' +
       '<button class="chip" data-a="go" data-v="trophees" aria-label="Série de ' + fl.cur + ' jours">' + ic('flamme', 18) + fl.cur + ' j</button></div>';
+    if (S.set.theme === 'paysage') o += '<div class="vue" aria-hidden="true"></div>';
     o += '<div class="bubble">' + esc(mood.t) + '</div>';
     if (window.SLSync && !window.SLSync.status().user && !S.seen.syncNon) o += '<div class="card"><div class="b">Relie vos deux téléphones</div><div class="s sb mut">Tout ce que vous notez apparaît chez l\'autre. Ça prend une minute.</div><div class="g2"><button class="btn pri" data-a="go" data-v="reglages">Relier</button><button class="btn" data-a="syncNon">Plus tard</button></div></div>';
     o += msgCard(photo, ins);
@@ -189,9 +190,10 @@
   function sceneDraw() {
     const pay = S.set.theme === 'paysage' && !!window.SLScene; document.body.classList.toggle('paysage', pay); if (!pay) return;
     const sun = SL.sun(now, S.set.lat, S.set.lon), m = now.getHours() * 60 + now.getMinutes(), met = SLScene.meteo(), E = SLScene.etat(m, sun.lever, sun.coucher, met);
-    const H = 780, W = Math.max(360, Math.min(1700, Math.round(H * window.innerWidth / Math.max(320, window.innerHeight)))), key = [m, met ? met.t : 0, W].join('|');
+    /* Le dessin garde la même échelle sur tous les écrans (360 unités = la largeur de l'appli) : l'horizon tombe toujours dans la « fenêtre » de l'accueil. */
+    const ech = Math.min(window.innerWidth, 480) / 360, W = Math.max(360, Math.round(window.innerWidth / ech)), H = Math.max(400, Math.ceil(window.innerHeight / ech)), niv = C.x.n >= S.set.tiragesReq ? 2 : C.x.n > 0 ? 1 : 0, key = [m, met ? met.t : 0, W, H, niv].join('|');
     if (key !== sceneKey) {
-      sceneKey = key; $('#scene').innerHTML = SLScene.svg(E, W, H, Date.now() / 1000, { horizon: 0.27, ancre: 'xMidYMin', sansHerbe: true }); $('#scene').firstChild.style.setProperty('--scW', W + 'px');
+      sceneKey = key; $('#scene').innerHTML = SLScene.svg(E, W, H, Date.now() / 1000, { horizonY: 172, ancre: 'xMidYMin', sansHerbe: true, fontaine: niv }); $('#scene').firstChild.style.setProperty('--scW', W + 'px');
       document.body.style.setProperty('--sceneInk', E.encre); document.body.style.setProperty('--sceneHalo', E.sombre ? 'rgba(0,0,0,.7)' : 'rgba(255,255,255,.85)');
     }
     SLScene.meteoMaj(S.set.lat, S.set.lon, () => { sceneKey = ''; render(); });
@@ -262,7 +264,7 @@
     if (x.water < exp - C.goal / 8 && hm >= '08:30') aide = 'Elle est en retard sur son eau (' + SL.fmtL(x.water) + ' sur ' + SL.fmtL(C.goal) + '). Apporte-lui un grand verre sans rien dire, c\'est le meilleur rappel.';
     else if (retardT) aide = 'Son tirage de ' + SL.fmtH(retardT.c) + ' n\'est pas encore noté. Prends ' + B + ' le temps qu\'elle tire, même dix minutes.';
     else if (x.n >= S.set.tiragesReq) aide = 'Elle a fait tous ses tirages aujourd\'hui. Un mot gentil ce soir, et sa série continue.';
-    let o = '<div class="row">' + mascot(C.nuit ? 'dodo' : 'content', 56) + '<div class="grow"><h1>' + salut + ' ' + esc(nom) + '</h1><div class="s sb mut">' + esc(B) + ', ' + ageTxt(today) + (meteoTxt() ? ' · ' + meteoTxt() : '') + '</div></div></div>';
+    let o = '<div class="row">' + mascot(C.nuit ? 'dodo' : 'content', 56) + '<div class="grow"><h1>' + salut + ' ' + esc(nom) + '</h1><div class="s sb mut">' + esc(B) + ', ' + ageTxt(today) + (meteoTxt() ? ' · ' + meteoTxt() : '') + '</div></div></div>' + (S.set.theme === 'paysage' ? '<div class="vue" aria-hidden="true"></div>' : '');
     o += '<div class="card acc"><div class="row"><div class="grow"><div class="s sb">Biberons du jour</div><div class="big">' + (bd.mat + bd.inf) + ' ml</div><div class="s sb">' + bd.liste.length + ' biberon' + (bd.liste.length > 1 ? 's' : '') + (bd.mat ? ' · dont ' + bd.mat + ' ml du lait de ' + esc(who) : '') + '</div>' + bibSum(bd.liste, 's sb') + '</div></div><button class="btn inv big" data-a="bibForm">' + ic('plus', 20) + 'Noter un biberon</button></div>';
     o += bibQuick();
     o += transCard();
