@@ -449,6 +449,31 @@
     S.start = m.start || S.start; S.etape = m.etape || S.etape; S.etapeJour = m.etapeJour || S.etapeJour; S.pieces = m.pieces || S.pieces; if (m.conso) S.conso = m.conso; SL.consoFix(S); S.checks = m.checks || S.checks; S.daySplit = Object.assign({}, S.daySplit, m.daySplit || {});
   };
 
+  /* Réglages partagés, version solide : chaque réglage est synchronisé séparément, avec la date de sa dernière modification.
+     Le plus récent gagne, réglage par réglage ; une valeur jamais touchée sur un téléphone (date 0) ne peut pas en écraser une autre. */
+  SL.META_KEYS = () => SL.SHARED.map(k => 'set.' + k).concat(['start', 'etape', 'etapeJour', 'conso', 'checks', 'daySplit']);
+  SL.metaGet = (S, key) => key.indexOf('set.') === 0 ? S.set[key.slice(4)] : S[key];
+  SL.metaFields = S => { const o = {}; for (const k of SL.META_KEYS()) { const v = SL.metaGet(S, k); o[k] = JSON.stringify(v === undefined ? null : v); } return o; };
+  SL.metaPut = (S, key, json) => {
+    let v; try { v = JSON.parse(json); } catch (e) { return; }
+    if (key.indexOf('set.') === 0) { const k = key.slice(4); if (SL.SHARED.indexOf(k) >= 0) S.set[k] = v; }
+    else if (key === 'conso') { S.conso = v || {}; if (S.conso.valves && S.conso.valves.d) S.pieces = S.conso.valves.d; }
+    else if (key === 'checks' || key === 'daySplit') S[key] = v || {};
+    else if (key === 'start' || key === 'etape' || key === 'etapeJour') { if (v != null) S[key] = v; }
+  };
+  /* Prépare le suivi sur un téléphone qui ne l'avait pas : ses valeurs actuelles servent de point de départ, sans date (elles ne gagnent contre rien). */
+  SL.metaInit = S => { if (!S.sync.mb) { S.sync.mb = SL.metaFields(S); S.sync.mt = {}; S.sync.mp = {}; } if (!S.sync.mt) S.sync.mt = {}; if (!S.sync.mp) S.sync.mp = {}; };
+  /* Repère ce qui a changé ici depuis la dernière synchronisation et le date. Renvoie la liste des réglages à envoyer. */
+  SL.metaStamp = (S, now) => { SL.metaInit(S); const cur = SL.metaFields(S); for (const k in cur) if (cur[k] !== S.sync.mb[k]) { S.sync.mt[k] = now; S.sync.mb[k] = cur[k]; S.sync.mp[k] = 1; } return Object.keys(S.sync.mp); };
+  /* Applique ce qui vient de la base quand c'est plus récent que ce qu'on a ici. Renvoie le nombre de réglages mis à jour. */
+  SL.metaMerge = (S, m, now) => {
+    SL.metaStamp(S, now); let n = 0;
+    for (const k of SL.META_KEYS()) { const r = m && m[k]; if (!r || typeof r.v !== 'string') continue; if ((r.t || 0) > (S.sync.mt[k] || 0)) { if (r.v !== S.sync.mb[k]) { SL.metaPut(S, k, r.v); n++; } S.sync.mb[k] = SL.metaFields(S)[k]; S.sync.mt[k] = r.t || 0; delete S.sync.mp[k]; } }
+    return n;
+  };
+  /* Ce qu'il faut écrire dans la base pour une liste de réglages. */
+  SL.metaOut = (S, keys) => { const o = {}; for (const k of keys) o[k] = { v: S.sync.mb[k], t: S.sync.mt[k] || 0 }; return o; };
+
   g.SL = SL;
   if (typeof module !== 'undefined' && module.exports) module.exports = SL;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

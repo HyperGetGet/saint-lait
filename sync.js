@@ -7,11 +7,12 @@ const SL = window.SL, st = { user: null, etat: 'off', err: null, quand: 0 };
 let H = null, db = null, auth = null, unsub = [], busy = false, again = false;
 
 const items = id => doc(db, 'sl', 'data', 'items', id), meta = () => doc(db, 'sl', 'meta');
+let metaPret = false;
 function stop() { unsub.forEach(f => { try { f(); } catch (e) {} }); unsub = []; }
 function fail(e) {
   const refuse = e && e.code === 'permission-denied';
   st.etat = refuse ? 'refuse' : 'erreur'; st.err = e && (e.code || e.message) || 'erreur';
-  if (refuse) { const S = H.getS(); S.sync.init = false; S.sync.h = {}; S.sync.mh = null; H.save(); stop(); }
+  if (refuse) { const S = H.getS(); S.sync.init = false; S.sync.h = {}; S.sync.mh = null; delete S.sync.mb; delete S.sync.mt; H.save(); stop(); }
   H.onStatus();
 }
 function listen() {
@@ -26,14 +27,17 @@ function listen() {
   }, fail));
   unsub.push(onSnapshot(meta(), { includeMetadataChanges: true }, snap => {
     if (snap.metadata.hasPendingWrites) return;
-    const S = H.getS(), local = SL.metaOf(S);
-    if (snap.exists()) {
-      const j = snap.data().j;
-      if (j && j !== local) {
-        /* L'autre téléphone a changé les réglages partagés : on les prend. Si celui-ci avait aussi des changements non envoyés, on fusionne les objectifs cochés. */
-        const fusion = S.sync.mh === null || SL.hash(local) !== S.sync.mh;
-        SL.metaApply(S, j, fusion); S.sync.mh = SL.hash(j); H.save(); H.onRemote(1);
-      } else if (j) S.sync.mh = SL.hash(j);
+    const S = H.getS(), m = snap.exists() ? snap.data().m : null;
+    if (m) {
+      /* Réglage par réglage : on prend ce qui est plus récent dans la base, on garde ce qui est plus récent ici. */
+      if (SL.metaMerge(S, m, Date.now())) { H.save(); H.onRemote(1); }
+      metaPret = true;
+    } else if (!snap.metadata.fromCache) {
+      /* La base n'a pas encore le nouveau format : ce téléphone y dépose ses réglages, datés au plus bas pour que tout vrai changement passe devant. */
+      SL.metaInit(S); const tout = SL.metaFields(S), o = {}; for (const k in tout) { S.sync.mb[k] = tout[k]; if (!S.sync.mt[k]) S.sync.mt[k] = 1; o[k] = { v: tout[k], t: S.sync.mt[k] }; }
+      /* Un seul appareil fait ce premier dépôt : celui du compte propriétaire (l'ordinateur). Les téléphones attendent qu'il soit fait. */
+      if (st.user && st.user.email && S.sync.init) { setDoc(meta(), { m: o, j: SL.metaOf(S), u: Date.now(), by: S.profil || 'maman' }, { merge: true }).catch(fail); S.sync.mp = {}; metaPret = true; }
+      H.save();
     }
     if (!snap.metadata.fromCache) S.sync.metaVu = true;
     ready(S); push();
@@ -41,7 +45,6 @@ function listen() {
 }
 /* On n'envoie rien avant d'avoir vu au moins une fois ce que contient la base : un téléphone neuf ne doit rien écraser. */
 function ready(S) { if (!S.sync.init && S.sync.itemsVus && S.sync.metaVu) { S.sync.init = true; H.save(); } }
-let metaEnvois = [], metaPause = 0;
 function push() {
   const S = H && H.getS(); if (!S || !st.user || !S.sync.init || !db) return;
   if (busy) { again = true; return; } busy = true;
@@ -54,10 +57,11 @@ function push() {
       b.commit().then(() => { st.quand = Date.now(); if (st.etat !== 'refuse') st.etat = 'ok'; H.onStatus(); }).catch(fail);
       SL.syncMark(S, part.filter(o => o.r).map(o => o.r), part.filter(o => !o.r).map(o => o.id));
     }
-    const j = SL.metaOf(S), h = SL.hash(j);
-    /* Garde-fou : si deux appareils (versions différentes) se renvoient les réglages en boucle, on arrête d'insister pendant 10 minutes. */
-    const t = Date.now(); metaEnvois = metaEnvois.filter(x => t - x < 60000);
-    if (S.sync.mh !== h && t > metaPause) { if (metaEnvois.length >= 5) metaPause = t + 600000; else { metaEnvois.push(t); setDoc(meta(), { j, u: t, by }).catch(fail); S.sync.mh = h; } }
+    /* Réglages partagés : on n'envoie que ceux qui ont changé ici, chacun avec sa date (les autres ne sont pas touchés dans la base). */
+    if (metaPret) {
+      const ch = SL.metaStamp(S, Date.now());
+      if (ch.length) { setDoc(meta(), { m: SL.metaOut(S, ch), j: SL.metaOf(S), u: Date.now(), by }, { merge: true }).catch(fail); S.sync.mp = {}; H.save(); }
+    }
     if (ops.length) H.save();
   } finally { busy = false; if (again) { again = false; push(); } }
 }
