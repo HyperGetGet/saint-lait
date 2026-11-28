@@ -49,6 +49,49 @@
   const rnd = seed => () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   const nuage = (x, y, s, fill, op) => '<g transform="translate(' + x + ' ' + y + ') scale(' + s + ')" fill="' + fill + '" opacity="' + op + '"><ellipse cx="0" cy="0" rx="26" ry="11"/><ellipse cx="-16" cy="3" rx="16" ry="8"/><ellipse cx="18" cy="4" rx="18" ry="8"/><ellipse cx="4" cy="-8" rx="14" ry="10"/><ellipse cx="-9" cy="-5" rx="11" ry="8"/></g>';
 
+  /* La maison de la famille, dessinée de face côté jardin : toit de tuiles brunes, chien-assis, deux fenêtres de toit, façade crème aux volets bruns,
+     pergola grise, grande terrasse en bois sur pilotis avec son garde-corps et ses jardinières. Origine : le pied des poteaux, au milieu. */
+  const maison = (cx, gy, sc, E, c, d) => {
+    const k = Math.max(0, Math.min(0.74, (0.26 - lum(c[5])) / 0.26 * 0.78)), ombre = mix(c[0], '#000000', 0.35), T = col => k ? mix(col, ombre, k) : col;
+    const neige = E.temps === 'neige', nuit = k > 0.5, lueur = '#FFD98A';
+    const mur = T('#EFE3C2'), murCote = T('#DCCDA6'), toit = T(neige ? '#EDEFF2' : '#7A4B38'), toitF = T(neige ? '#C9CED6' : '#5C382A'), bois = T('#A9753F'), boisF = T('#7F5529'), volet = T('#7A4A2B'), cadre = T('#474C55'), vitre = T('#66727F'), perg = T('#3B4048'), toile = T('#F4F4EE');
+    const R = (x, y, w, h, f, extra) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + f + '"' + (extra || '') + '/>', P = (pts, f, extra) => '<polygon points="' + pts + '" fill="' + f + '"' + (extra || '') + '/>';
+    let o = '<g transform="translate(' + cx.toFixed(1) + ' ' + gy.toFixed(1) + ') scale(' + sc + ')">';
+    /* pignon de droite, puis la façade */
+    o += P('30,0 42,-2 42,-57 30,-58', murCote) + P('30,-58 42,-57 27,-94', murCote) + R(40.5, -40, 1, 9, cadre) + R(-78, -58, 108, 58, mur);
+    /* le toit, ses tuiles, la cheminée */
+    o += P('-83,-57 35,-57 27,-95 -75,-95', toit); for (let i = 1; i < 6; i++) o += '<line x1="' + (-83 + i * 1.3) + '" y1="' + (-57 - i * 6.3) + '" x2="' + (35 - i * 1.3) + '" y2="' + (-57 - i * 6.3) + '" stroke="' + toitF + '" stroke-width="0.5" opacity="0.5"/>';
+    o += R(19, -101, 4.5, 8, T('#B98A6A')) + R(18.3, -102.2, 5.9, 1.6, toitF) + R(-83, -58.2, 118, 1.6, T('#8E949C'));
+    /* le chien-assis à gauche */
+    o += P('-71,-66 -53,-66 -53,-80 -71,-80', T('#E6D9B6')) + R(-67.5, -78, 11, 11, nuit ? lueur : vitre) + R(-71, -80, 2, 14, volet) + R(-55, -80, 2, 14, volet) + P('-74,-79 -50,-79 -55,-87 -69,-87', toitF);
+    /* les deux fenêtres de toit */
+    for (const x of [-30, 4]) o += P((x) + ',-70 ' + (x + 13) + ',-70 ' + (x + 12) + ',-80 ' + (x + 1) + ',-80', cadre) + P((x + 1.3) + ',-71.2 ' + (x + 11.8) + ',-71.2 ' + (x + 11) + ',-78.8 ' + (x + 2) + ',-78.8', T('#A9C4D6'));
+    /* fenêtres à volets et grande baie vitrée */
+    for (const x of [-68, -46]) o += R(x - 4.2, -52, 4, 15, volet) + R(x + 10.2, -52, 4, 15, volet) + R(x, -52, 10, 15, cadre) + R(x + 1, -51, 8, 13, nuit && x === -46 ? lueur : vitre);
+    o += R(-15, -54, 28, 25, cadre) + R(-13.6, -52.6, 12, 23.6, nuit ? lueur : vitre) + R(-0.4, -52.6, 12, 23.6, nuit ? lueur : vitre);
+    if (nuit) o += '<ellipse cx="-1" cy="-40" rx="26" ry="18" fill="' + lueur + '" opacity="0.16"/>';
+    /* la parabole sur le pignon */
+    o += '<ellipse cx="45" cy="-62" rx="2.2" ry="3.4" fill="' + T('#D9DCE0') + '" transform="rotate(-20 45 -62)"/><line x1="42" y1="-58" x2="45" y2="-61" stroke="' + cadre + '" stroke-width="0.7"/>';
+    /* la pergola : toile claire, cadre gris, trois poteaux */
+    o += P('-25,-64 19,-64 22,-70 -22,-70', toile, ' opacity="0.92"'); for (const x of [-14, -3, 8]) o += '<line x1="' + x + '" y1="-64" x2="' + (x + 2.6) + '" y2="-70" stroke="' + perg + '" stroke-width="0.8"/>';
+    o += R(-25.5, -65, 45, 1.8, perg) + R(-25.5, -65, 1.8, 36, perg) + R(-3.6, -65, 1.6, 36, perg) + R(17.7, -65, 1.8, 36, perg);
+    /* sous la terrasse : l'ombre, les poteaux et leurs jambes de force */
+    o += R(-97, -26, 176, 26, T('#2B221C'), ' opacity="0.62"');
+    for (let x = -96; x <= 78; x += 29) o += R(x - 1.4, -27, 2.8, 27, bois) + '<path d="M' + x + ' -15 L' + (x - 7) + ' -26 M' + x + ' -15 L' + (x + 7) + ' -26" stroke="' + boisF + '" stroke-width="1.6" stroke-linecap="round" fill="none"/>' + R(x - 1.9, -1.6, 3.8, 1.6, T('#9AA0A6'));
+    /* le plancher et ses bouts de solives */
+    o += R(-99, -29.5, 180, 3.6, bois); for (let x = -96; x <= 78; x += 5.8) o += R(x, -28.6, 1.6, 1.8, boisF);
+    /* le garde-corps : lisses basses en bois, câbles, main courante, poteaux */
+    o += R(-98, -34.4, 178, 4.6, T('#B8824A')) + '<line x1="-98" y1="-32.1" x2="80" y2="-32.1" stroke="' + boisF + '" stroke-width="0.4"/>';
+    for (const y of [-36.2, -37.8]) o += '<line x1="-98" y1="' + y + '" x2="80" y2="' + y + '" stroke="' + T('#C9CED4') + '" stroke-width="0.35"/>';
+    o += R(-98.6, -40.4, 179.2, 1.3, bois); for (let x = -98; x <= 80; x += 22.25) o += R(x - 0.9, -40.4, 1.8, 11, boisF);
+    /* jardinières et guirlande */
+    [[-86, '#3F8F6B'], [-62, '#C26A45'], [-34, '#C26A45'], [34, '#3F8F6B'], [58, '#C26A45']].forEach(j => { o += R(j[0], -36.4, 9, 3.2, T(j[1]), ' rx="0.8"') + '<path d="M' + (j[0] + 1) + ' -36.4 q 1 -4 2 0 q 1.5 -5 2.6 0 q 1.4 -3.6 2.4 0Z" fill="' + T(neige ? '#EDEFF2' : '#4E9A4A') + '"/>'; });
+    for (let x = -94; x <= 76; x += 8.5) o += '<circle' + (nuit ? ' class="scEt" style="' + d(2.4 + (Math.abs(x) % 3) * 0.5, x) + '"' : '') + ' cx="' + x + '" cy="' + (-41.6 - (Math.round(x) % 2 ? 0.5 : 0)) + '" r="' + (nuit ? 0.95 : 0.6) + '" fill="' + (nuit ? '#FFE9A8' : T('#FFFFFF')) + '"/>';
+    /* l'hortensia au pied de la terrasse */
+    o += '<g fill="' + T('#4E8A46') + '"><circle cx="-88" cy="-4" r="5"/><circle cx="-82" cy="-3" r="4"/></g><g fill="' + T(neige ? '#EDEFF2' : '#E7A9B8') + '"><circle cx="-90" cy="-6.5" r="2"/><circle cx="-85.5" cy="-7" r="2.2"/><circle cx="-81" cy="-5.5" r="1.8"/></g>';
+    return o + '</g>';
+  };
+
   /* Le décor en SVG. W×H : dimensions du dessin ; E : résultat de SC.etat ; t : secondes (pour que les animations reprennent où elles en étaient). */
   SC.svg = (E, W, H, t, opt) => {
     opt = opt || {};
@@ -78,13 +121,15 @@
     o += '<path d="M0 ' + (hz + 10) + ' C ' + W * 0.15 + ' ' + (hz - 8) + ', ' + W * 0.3 + ' ' + (hz - 6) + ', ' + W * 0.48 + ' ' + (hz + 12) + ' S ' + W * 0.8 + ' ' + (hz - 14) + ', ' + W + ' ' + (hz + 6) + ' V' + H + ' H0Z" fill="' + c[4] + '"/>';
     /* deux arbres ronds sur la colline du milieu */
     const arbre = (x, y, s) => '<g transform="translate(' + x + ' ' + y + ') scale(' + s + ')"><rect x="-1.6" y="-4" width="3.2" height="12" rx="1.4" fill="' + mix(c[4], '#3B2A1E', 0.6) + '"/><g class="scAr" style="' + d(7, x) + '"><circle cx="0" cy="-12" r="10" fill="' + mix(c[5], '#0B3B1E', 0.28) + '"/><circle cx="-7" cy="-7" r="7" fill="' + mix(c[5], '#0B3B1E', 0.2) + '"/><circle cx="7" cy="-7" r="7.5" fill="' + mix(c[5], '#0B3B1E', 0.34) + '"/><circle cx="-3" cy="-15" r="5" fill="' + mix(c[5], '#FFFFFF', E.temps === 'neige' ? 0.7 : 0.12) + '"/></g></g>';
-    o += arbre(W * 0.8, hz + 2, 1.15) + arbre(W * 0.88, hz + 8, 0.8) + arbre(W * 0.2, hz + 6, 0.7);
+    if (opt.maison) o += arbre(W * 0.5 - 172, hz + 6, 0.9) + arbre(W * 0.5 + 150, hz + 2, 1.1) + arbre(W * 0.5 + 170, hz + 9, 0.75);
+    else o += arbre(W * 0.8, hz + 2, 1.15) + arbre(W * 0.88, hz + 8, 0.8) + arbre(W * 0.2, hz + 6, 0.7);
     o += '<path d="M0 ' + (hz + 30) + ' C ' + W * 0.2 + ' ' + (hz + 14) + ', ' + W * 0.42 + ' ' + (hz + 18) + ', ' + W * 0.6 + ' ' + (hz + 30) + ' S ' + W * 0.9 + ' ' + (hz + 22) + ', ' + W + ' ' + (hz + 28) + ' V' + H + ' H0Z" fill="url(#scPre' + id + ')"/>';
+    if (opt.maison) o += maison(W * 0.5 - 20, hz + 64, 1.08, E, c, d) + '<g transform="translate(' + (W * 0.5 - 168) + ' ' + (hz + 74) + ') scale(1.5)">' + arbre(0, 0, 1) + '</g>';
     /* la fontaine de lait : à sec tant qu'aucun tirage n'est noté, elle coule dès le premier et jaillit quand la journée est complète */
     if (opt.fontaine != null) {
-      const niv = opt.fontaine, fx = W * 0.5, fy = hz + 24, st = mix('#D2C8BB', c[3], E.jour ? 0.22 : 0.72), st2 = mix(st, '#000000', 0.2), lait = E.jour ? '#FFFEF8' : '#DCE4F7', creux = mix(st, '#000000', 0.38);
+      const niv = opt.fontaine, fx = opt.maison ? W * 0.5 + 126 : W * 0.5, fy = opt.maison ? hz + 68 : hz + 24, st = mix('#D2C8BB', c[3], E.jour ? 0.22 : 0.72), st2 = mix(st, '#000000', 0.2), lait = E.jour ? '#FFFEF8' : '#DCE4F7', creux = mix(st, '#000000', 0.38);
       const jet = (p, w) => '<path d="' + p + '" fill="none" stroke="' + lait + '" stroke-width="' + w + '" stroke-linecap="round" opacity="0.55"/><path class="scLait" d="' + p + '" fill="none" stroke="' + lait + '" stroke-width="' + w + '" stroke-linecap="round" style="' + d(0.7) + '"/>';
-      o += '<g transform="translate(' + fx + ' ' + fy + ') scale(1.3) translate(' + (-fx) + ' ' + (-fy) + ')"><ellipse cx="' + fx + '" cy="' + (fy + 6) + '" rx="24" ry="3.5" fill="#000000" opacity="0.12"/><path d="M' + (fx - 21) + ' ' + fy + ' q 0 8 21 8 q 21 0 21 -8 Z" fill="' + st + '"/><ellipse cx="' + fx + '" cy="' + fy + '" rx="21" ry="5.5" fill="' + st2 + '"/><ellipse cx="' + fx + '" cy="' + fy + '" rx="18" ry="4.2" fill="' + (niv ? lait : creux) + '"/>' +
+      o += '<g transform="translate(' + fx + ' ' + fy + ') scale(' + (opt.maison ? 1.12 : 1.3) + ') translate(' + (-fx) + ' ' + (-fy) + ')"><ellipse cx="' + fx + '" cy="' + (fy + 6) + '" rx="24" ry="3.5" fill="#000000" opacity="0.12"/><path d="M' + (fx - 21) + ' ' + fy + ' q 0 8 21 8 q 21 0 21 -8 Z" fill="' + st + '"/><ellipse cx="' + fx + '" cy="' + fy + '" rx="21" ry="5.5" fill="' + st2 + '"/><ellipse cx="' + fx + '" cy="' + fy + '" rx="18" ry="4.2" fill="' + (niv ? lait : creux) + '"/>' +
         '<rect x="' + (fx - 2.6) + '" y="' + (fy - 17) + '" width="5.2" height="17" rx="2" fill="' + st + '"/><path d="M' + (fx - 10.5) + ' ' + (fy - 17) + ' q 0 5 10.5 5 q 10.5 0 10.5 -5 Z" fill="' + st + '"/><ellipse cx="' + fx + '" cy="' + (fy - 17) + '" rx="10.5" ry="3" fill="' + st2 + '"/><ellipse cx="' + fx + '" cy="' + (fy - 17) + '" rx="8.4" ry="2.1" fill="' + (niv ? lait : creux) + '"/>' +
         '<rect x="' + (fx - 1.3) + '" y="' + (fy - 26) + '" width="2.6" height="9" rx="1.2" fill="' + st + '"/><circle cx="' + fx + '" cy="' + (fy - 26.5) + '" r="2.2" fill="' + st2 + '"/>';
       if (niv >= 1) o += jet('M' + fx + ' ' + (fy - 28) + ' q -4 -5 -6.5 10', 1.5) + jet('M' + fx + ' ' + (fy - 28) + ' q 4 -5 6.5 10', 1.5) + jet('M' + (fx - 9.5) + ' ' + (fy - 16) + ' q -4 2 -5.5 15', 1.6) + jet('M' + (fx + 9.5) + ' ' + (fy - 16) + ' q 4 2 5.5 15', 1.6);

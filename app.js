@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.6.2', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.7.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let S, D, now, today, hm, C = {}, view = 'accueil', arg = null, PH = {}, timer = null, sel = {}, sheetKind = null;
 
@@ -193,10 +193,10 @@
     /* Le dessin garde la même échelle sur tous les écrans (360 unités = la largeur de l'appli) : l'horizon tombe toujours dans la « fenêtre » de l'accueil. */
     const ech = Math.min(window.innerWidth, 480) / 360, W = Math.max(360, Math.round(window.innerWidth / ech)), H = Math.max(400, Math.ceil(window.innerHeight / ech)), niv = C.x.n >= S.set.tiragesReq ? 2 : C.x.n > 0 ? 1 : 0;
     /* L'horizon se cale sur la « fenêtre » de l'accueil, où qu'elle tombe (l'en-tête n'a pas la même hauteur chez Mathilde et chez Gaétan). */
-    const vue = document.querySelector('#view .vue'); if (vue) sceneHz = Math.round(vue.getBoundingClientRect().top + window.scrollY + vue.offsetHeight * 0.42);
+    const vue = document.querySelector('#view .vue'); if (vue) sceneHz = Math.round(vue.getBoundingClientRect().top + window.scrollY + vue.offsetHeight * 0.36);
     const hzU = Math.round(sceneHz / ech), key = [m, met ? met.t : 0, W, H, niv, hzU].join('|');
     if (key !== sceneKey) {
-      sceneKey = key; $('#scene').innerHTML = SLScene.svg(E, W, H, Date.now() / 1000, { horizonY: hzU, ancre: 'xMidYMin', sansHerbe: true, fontaine: niv }); $('#scene').firstChild.style.setProperty('--scW', W + 'px');
+      sceneKey = key; $('#scene').innerHTML = SLScene.svg(E, W, H, Date.now() / 1000, { horizonY: hzU, ancre: 'xMidYMin', sansHerbe: true, fontaine: niv, maison: true }); $('#scene').firstChild.style.setProperty('--scW', W + 'px');
       document.body.style.setProperty('--sceneInk', E.encre); document.body.style.setProperty('--sceneHalo', E.sombre ? 'rgba(0,0,0,.7)' : 'rgba(255,255,255,.85)');
     }
     SLScene.meteoMaj(S.set.lat, S.set.lon, () => { sceneKey = ''; render(); });
