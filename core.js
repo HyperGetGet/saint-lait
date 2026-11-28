@@ -27,7 +27,7 @@
     v: 1, start: today, etape: 1, pumps: [], feeds: [], water: [], growth: [], bottles: [], daySplit: {},
     checks: {}, badges: {}, ideas: [], pieces: null, chrono: null, seen: {}, profil: 'maman', sync: { last: 0, h: {}, init: false, mh: null },
     set: {
-      prenom: '', papa: '', bebe: 'Bébé', naissance: today, poids: 70, reduction: false, marge: 15, gourde: 750, verre: 250, gorgee: 20,
+      prenom: '', papa: '', laits: [], transition: null, bebe: 'Bébé', naissance: today, poids: 70, reduction: false, marge: 15, gourde: 750, verre: 250, gorgee: 20,
       creneaux: ['10:00', '13:30', '17:00', '21:00'], tiragesReq: 4, eauPct: 90, theme: 'soleil', lat: 48.95, lon: 3.13,
       dureeCible: 20, premierAvant: '09:00', ha: { on: false, url: '', token: '' }
     }
@@ -219,6 +219,25 @@
   /* Biberon du jour : se remplit avec les tirages et l'eau de la journée (0 à 100). */
   SL.jourPct = (S, x) => Math.round((Math.min(1, x.n / S.set.tiragesReq) + Math.min(1, x.water / (SL.waterGoal(S) * S.set.eauPct / 100))) * 50);
 
+  /* Biberons : nom affiché (lait maternel, marque, ou « lait infantile » si la marque n'est pas notée) et décompte par lait. */
+  SL.bibNom = b => b.type === 'maternel' ? 'lait maternel' : (b.marque || 'lait infantile');
+  SL.bibResume = liste => { const m = {}, ord = []; for (const b of liste) { const n = SL.bibNom(b); if (!m[n]) { m[n] = { nom: n, n: 0, ml: 0, mat: b.type === 'maternel' ? 1 : 0 }; ord.push(m[n]); } m[n].n++; m[n].ml += b.ml || 0; } return ord.sort((a, c) => (c.mat - a.mat) || (c.n - a.n)); };
+  /* Les 3 quantités de biberon les plus données ces 30 derniers jours (par type de lait, et par marque quand elle a assez d'historique). */
+  SL.bibFreq = (S, today, type, marque) => {
+    const lim = SL.addDays(today, -30), mat = type === 'maternel', compte = f => { const n = {}; for (const b of S.bottles) if (b.d >= lim && (b.type === 'maternel') === mat && b.ml > 0 && f(b)) n[b.ml] = (n[b.ml] || 0) + 1; return n; };
+    let n = marque ? compte(b => b.marque === marque) : {};
+    if (Object.keys(n).reduce((a, k) => a + n[k], 0) < 3) n = compte(() => true);
+    const top = Object.keys(n).map(Number).sort((a, c) => n[c] - n[a] || a - c).slice(0, 3);
+    for (const d of [90, 120, 60, 150]) if (top.length < 3 && top.indexOf(d) < 0) top.push(d);
+    return top.sort((a, c) => a - c);
+  };
+  /* Changement de lait infantile en cours : jour de la transition et part du nouveau lait sur 7 jours. */
+  SL.transition = (S, today) => {
+    const t = S.set.transition; if (!t || !t.vers) return null;
+    const jours = [], L = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
+    for (let i = 6; i >= 0; i--) { const d = SL.addDays(today, -i), inf = S.bottles.filter(b => b.d === d && b.type !== 'maternel'), nv = inf.filter(b => b.marque === t.vers).length, an = inf.filter(b => b.marque === t.de).length; jours.push({ d, lab: L[SL.parse(d).getDay()], nv, an, autre: inf.length - nv - an, tot: inf.length, part: inf.length ? nv / inf.length : 0 }); }
+    return { de: t.de, vers: t.vers, debut: t.debut, jour: Math.max(1, SL.diffDays(t.debut, today) + 1), jours, auj: jours[6] };
+  };
   SL.bottlesDay = (S, d) => { const b = S.bottles.filter(x => x.d === d).sort((a, c) => a.t < c.t ? -1 : 1); return { liste: b, mat: b.filter(x => x.type === 'maternel').reduce((a, x) => a + x.ml, 0), inf: b.filter(x => x.type !== 'maternel').reduce((a, x) => a + x.ml, 0) }; };
 
   /* Statistiques depuis la naissance. Les tirages importés sans durée sont comptés avec sa durée habituelle. */
@@ -366,7 +385,7 @@
 
   /* ---------- Synchronisation entre téléphones (calculs purs, testables sans réseau) ---------- */
   SL.KINDS = { p: 'pumps', f: 'feeds', w: 'water', g: 'growth', b: 'bottles', i: 'ideas' };
-  SL.SHARED = ['prenom', 'papa', 'bebe', 'naissance', 'poids', 'reduction', 'marge', 'gourde', 'verre', 'gorgee', 'creneaux', 'tiragesReq', 'eauPct', 'dureeCible', 'premierAvant'];
+  SL.SHARED = ['prenom', 'papa', 'laits', 'transition', 'bebe', 'naissance', 'poids', 'reduction', 'marge', 'gourde', 'verre', 'gorgee', 'creneaux', 'tiragesReq', 'eauPct', 'dureeCible', 'premierAvant'];
   SL.hash = o => { const s = typeof o === 'string' ? o : JSON.stringify(o, Object.keys(o).sort()); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
   const clean = r => { const o = JSON.parse(JSON.stringify(r)); delete o.id; return o; };
   /* Ce qui a changé sur ce téléphone depuis le dernier envoi. */

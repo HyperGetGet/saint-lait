@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.3.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.5.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let S, D, now, today, hm, C = {}, view = 'accueil', arg = null, PH = {}, timer = null, sel = {}, sheetKind = null;
 
@@ -99,35 +99,34 @@
     const h = now.getHours(), salut = h < 5 ? 'Bonne nuit' : h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir', fl = C.fl, x = C.x;
     const mood = SL.mood(S, D, today, hm, C.nuit), slots = slotsToday(), next = slots.find(s => !s.n), y = SL.day(D, SL.addDays(today, -1));
     const photo = S.photos.length ? PH['photo:' + S.photos[SL.diffDays('2026-01-01', today) % S.photos.length]] : null;
-    const ins = SL.insights(S, D, today, hm), top = ins.length ? ins[Math.min(ins.length - 1, (sel.ins || 0))] : null;
+    const ins = SL.insights(S, D, today, hm);
     const pct = SL.jourPct(S, x), qs = SL.quests(S, D, today), todo = qs.filter(q => !q.done).slice(0, 3);
-    const nuitF = x.feeds.filter(f => f.t < '08:00').concat(y.feeds.filter(f => f.t >= '21:00')), refus = nuitF.filter(f => f.refus).length;
-    let o = '<div class="row">' + mascot(mood.m, 56) + '<div class="grow"><h1>' + salut + (S.set.prenom ? ' ' + esc(S.set.prenom) : '') + '</h1><div class="s sb mut">' + esc(C.lvl.nom) + ' · grade ' + C.lvl.i + ' sur ' + C.lvl.total + '</div></div>' +
+    let o = '<div class="row" style="justify-content:flex-end;gap:6px;margin-bottom:-6px"><button class="ib" data-a="go" data-v="bible" aria-label="La Bible du lait">' + ic('livre', 20) + '</button><button class="ib" data-a="go" data-v="idees" aria-label="Boîte à idées">' + ic('ampoule', 20) + '</button><button class="ib" data-a="go" data-v="reglages" aria-label="Réglages">' + ic('reglage', 20) + '</button></div>';
+    o += '<div class="row">' + mascot(mood.m, 56) + '<div class="grow"><h1>' + salut + (S.set.prenom ? ' ' + esc(S.set.prenom) : '') + '</h1><div class="s sb mut">' + esc(C.lvl.nom) + ' · grade ' + C.lvl.i + ' sur ' + C.lvl.total + '</div></div>' +
       '<button class="chip" data-a="go" data-v="trophees" aria-label="Série de ' + fl.cur + ' jours">' + ic('flamme', 18) + fl.cur + ' j</button></div>';
     o += '<div class="bubble">' + esc(mood.t) + '</div>';
     if (window.SLSync && !window.SLSync.status().user && !S.seen.syncNon) o += '<div class="card"><div class="b">Relie vos deux téléphones</div><div class="s sb mut">Tout ce que vous notez apparaît chez l\'autre. Ça prend une minute.</div><div class="g2"><button class="btn pri" data-a="go" data-v="reglages">Relier</button><button class="btn" data-a="syncNon">Plus tard</button></div></div>';
-    o += factCard(photo);
+    o += msgCard(photo, ins);
     if (hm >= '17:00' && !fl.ok && fl.base > 0) {
       const m = []; if (fl.manque.tirages) m.push(fl.manque.tirages + ' tirage' + (fl.manque.tirages > 1 ? 's' : '')); if (fl.manque.eau) m.push(fl.manque.eau + ' ml d\'eau');
       o += '<div class="card flame"><div class="b">Ta série de ' + fl.base + ' jour' + (fl.base > 1 ? 's' : '') + ' se joue ce soir</div><div class="s sb">Il te reste ' + m.join(' et ') + ' avant minuit pour la garder.' + (fl.ind ? ' Tu as ' + fl.ind + ' indulgence' + (fl.ind > 1 ? 's' : '') + ' en réserve, mais autant la garder pour un vrai coup dur.' : '') + '</div></div>';
     }
-    const yTxt = y.n && hm >= S.set.creneaux[S.set.creneaux.length - 1] ? (x.ml >= y.ml ? ' · +' + r(x.ml - y.ml) + ' ml par rapport à hier' : '') : '';
+    const yTxt = y.n && hm >= S.set.creneaux[S.set.creneaux.length - 1] ? (x.ml >= y.ml ? ' · +' + r(x.ml - y.ml) + ' ml par rapport à hier' : '') : '', inset = ' style="padding:12px 14px;border-radius:18px"';
+    let suite;
+    if (S.chrono) suite = '<div class="card acc"' + inset + '><div class="row"><div class="grow"><div class="s sb">Tirage en cours</div><div class="mid" id="chronoMini">' + chronoTxt() + '</div></div><button class="btn inv" data-a="chrono">Reprendre</button></div></div>';
+    else if (next) { const dm = SL.min(next.c) - SL.min(hm); suite = '<div class="card acc"' + inset + '><div class="row"><div class="grow"><div class="s sb">Prochain tirage</div><div class="mid">' + SL.fmtH(next.c) + (dm > 0 ? ' · dans ' + dureeTxt(dm) : ' · quand tu peux') + '</div></div><button class="btn inv" data-a="chronoStart">Démarrer</button></div></div>'; }
+    else suite = '<div class="card ok"' + inset + '><div class="row"><div class="grow"><div class="b">Tous tes tirages du jour sont faits</div><div class="s sb">Un tirage bonus rapporte 25 biberons de plus.</div></div><button class="btn inv" data-a="chronoStart">Bonus</button></div></div>';
     o += '<div class="card"><div><div class="s sb mut">Lait tiré aujourd\'hui</div><div class="big">' + r(x.ml) + ' ml</div><div class="s sb mut">' + x.n + ' tirage' + (x.n > 1 ? 's' : '') + ' sur ' + S.set.tiragesReq + yTxt + '</div></div><div class="g4">' +
-      slots.map(s => s.n ? '<div class="slot"><div class="xs sb mut">' + SL.fmtH(s.c) + '</div><div class="v">' + r(s.ml) + '</div></div>' : '<div class="slot todo"><div class="xs sb mut">' + SL.fmtH(s.c) + '</div><div class="xs b mut">' + (s.c < hm ? 'à faire' : 'à venir') + '</div></div>').join('') + '</div></div>';
-    if (S.chrono) o += '<div class="card acc"><div class="row"><div class="grow"><div class="s sb">Tirage en cours</div><div class="mid" id="chronoMini">' + chronoTxt() + '</div></div><button class="btn inv" data-a="chrono">Reprendre</button></div></div>';
-    else if (next) { const dm = SL.min(next.c) - SL.min(hm); o += '<div class="card acc"><div class="row"><div class="grow"><div class="s sb">Prochain tirage</div><div class="mid">' + SL.fmtH(next.c) + (dm > 0 ? ' · dans ' + dureeTxt(dm) : ' · quand tu peux') + '</div></div><button class="btn inv" data-a="chronoStart">Démarrer</button></div></div>'; }
-    else o += '<div class="card ok"><div class="row"><div class="grow"><div class="b">Tous tes tirages du jour sont faits</div><div class="s sb">Un tirage bonus rapporte 25 biberons de plus.</div></div><button class="btn inv" data-a="chronoStart">Bonus</button></div></div>';
-    o += prodCard(false);
-    o += parcoursCard(false);
+      slots.map(s => s.n ? '<div class="slot"><div class="xs sb mut">' + SL.fmtH(s.c) + '</div><div class="v">' + r(s.ml) + '</div></div>' : '<div class="slot todo"><div class="xs sb mut">' + SL.fmtH(s.c) + '</div><div class="xs b mut">' + (s.c < hm ? 'à faire' : 'à venir') + '</div></div>').join('') + '</div>' + suite + '</div>';
+    o += bibQuick();
+    o += transCard();
     const wp = Math.min(100, r(x.water / C.goal * 100)), exp = SL.waterExpected(S, hm), retard = x.water < exp - C.goal / 8 && hm >= '08:30';
     o += '<div class="card"><div class="row"><div class="grow"><div class="s sb mut">Eau bue</div><div class="mid">' + SL.fmtL(x.water) + ' <span class="s sb mut">sur ' + SL.fmtL(C.goal) + '</span></div></div><button class="btn" data-a="go" data-v="eau">Détail</button></div><div class="bar eau"><i style="width:' + wp + '%"></i></div>' +
       (retard ? '<div class="s sb" style="color:var(--eauInk)">Tu devrais en être à ' + SL.fmtL(exp) + ' à cette heure-ci. Un grand verre et c\'est rattrapé.</div>' : '') +
       '<div class="g3"><button class="btn eau" data-a="eau" data-ml="' + S.set.verre + '">+ ' + S.set.verre + ' ml</button><button class="btn eau" data-a="eau" data-ml="' + S.set.gourde + '">+ Gourde</button><button class="btn" data-a="eauForm">Autre</button></div></div>';
     o += '<div class="card"><div class="row">' + bib(pct, fl.cur >= 7, 44) + '<div class="grow"><div class="s sb mut">Biberon du jour · étape ' + S.etape + ' : ' + esc(SL.ETAPES[S.etape]) + '</div><div class="b">' + qs.filter(q => q.done).length + ' objectif' + (qs.filter(q => q.done).length > 1 ? 's' : '') + ' sur ' + qs.length + '</div></div>' + ptsChip(C.pts) + '</div>' +
       todo.map(qRow).join('') + '<button class="btn" data-a="go" data-v="trophees">Voir tous mes objectifs</button></div>';
-    o += '<div class="card"><div class="row"><div class="grow"><div class="s sb mut">Cette nuit</div><div class="b">' + (nuitF.length ? (nuitF.length - refus) + ' tétée' + (nuitF.length - refus > 1 ? 's' : '') + (refus ? ' · ' + refus + ' refus du sein' : '') : 'Rien de noté') + '</div></div><button class="btn" data-a="feedForm">Noter</button></div></div>';
-    if (top) o += '<div class="card warm"><div class="row"><div class="t grow">' + esc(top.titre) + '</div>' + (ins.length > 1 ? '<button class="btn ghost s" data-a="insNext">Autre conseil</button>' : '') + '</div><div class="s sb">' + esc(top.texte) + '</div>' + (top.fiche ? '<button class="btn inv" data-a="fiche" data-id="' + top.fiche + '">Lire la fiche</button>' : '') + '</div>';
-    o += '<div class="g3"><button class="btn" data-a="go" data-v="bible">' + ic('livre', 20) + 'Bible</button><button class="btn" data-a="go" data-v="idees">' + ic('ampoule', 20) + 'Idées</button><button class="btn" data-a="go" data-v="reglages">' + ic('reglage', 20) + 'Réglages</button></div>';
+    o += prodCard(false);
     return o;
   }
   /* Courbe de production : cette semaine face à la précédente. Toujours rassurante : la baisse est expliquée, jamais reprochée. */
@@ -185,6 +184,55 @@
       '<button class="btn pri big" data-a="consoNow">Je viens de les changer</button><button class="btn" data-a="consoSave">Enregistrer cette date</button>' + (c.suivi ? '<button class="btn ghost" data-a="consoStop">Ne plus suivre cette pièce</button>' : '') +
       '<div class="xs sb mut">La durée est un repère : la notice de ton tire-lait donne le rythme exact pour ton modèle.</div>', 'conso');
   }
+  /* Biberons : libellé d'une ligne (marque, note) et décompte du jour par lait. */
+  const bibLab = b => esc(SL.bibNom(b)) + (b.note ? ' · ' + esc(b.note) : '');
+  const bibSum = (liste, cls) => { const R = SL.bibResume(liste); return R.length && (R.length > 1 || !R[0].mat) ? '<div class="' + cls + '">' + R.map(x => x.n + ' ' + esc(x.nom)).join(' · ') + '</div>' : ''; };
+  /* Marque proposée par défaut : pendant un changement de lait c'est encore l'ancien, puis le nouveau une fois la transition terminée. */
+  const laitDefaut = () => { const t = S.set.transition, l = S.set.laits || []; return t && t.de && l.indexOf(t.de) >= 0 ? t.de : (l[0] || ''); };
+  const laitsOrd = () => { const l = (S.set.laits || []).slice(0, 4), d = laitDefaut(); return d ? [d].concat(l.filter(x => x !== d)) : l; };
+  /* Biberon en un appui (demande de Mathilde pour la nuit) : les quantités les plus données, par lait. */
+  function bibQuick() {
+    const row = (type, cls, marque) => '<div class="g3">' + SL.bibFreq(S, today, type, marque).map(ml => '<button class="btn ' + cls + '" data-a="bibQ" data-type="' + type + '" data-ml="' + ml + '"' + (marque ? ' data-marque="' + esc(marque) + '"' : '') + '>' + ml + ' ml</button>').join('') + '</div>';
+    const l = sel.bib && Date.now() - sel.bib.at < 600000 ? S.bottles.find(b => b.id === sel.bib.id) : null, L = laitsOrd();
+    return '<div class="card"><div class="row"><div class="grow"><h2>Biberon de ' + esc(S.set.bebe) + '</h2><div class="xs sb mut">Un appui et c\'est noté, à l\'heure qu\'il est</div></div><button class="btn ghost s" data-a="bibForm">Autre</button></div>' +
+      '<div class="xs sb mut">Lait maternel</div>' + row('maternel', 'pri') + (L.length ? L.map(m => '<div class="xs sb mut">' + esc(m) + '</div>' + row('infantile', '', m)).join('') : '<div class="xs sb mut">Lait infantile</div>' + row('infantile', '')) +
+      (l ? '<div class="row"><div class="grow s sb">Noté : ' + l.ml + ' ml, ' + esc(SL.bibNom(l)) + ', à ' + l.t + '</div><button class="btn ghost s" data-a="bibDel" data-id="' + l.id + '">Annuler</button></div>' : '') +
+      (S.set.transition ? '' : '<button class="btn ghost s" data-a="transForm">' + (L.length ? 'Changer de lait infantile' : 'Indiquer la marque du lait infantile') + '</button>') + '</div>';
+  }
+  /* Changement de lait en cours : où on en est, et les conseils. */
+  function transCard() {
+    const T = SL.transition(S, today); if (!T) return '';
+    const a = T.auj, parts = []; if (a.nv) parts.push(a.nv + ' ' + esc(T.vers)); if (a.an) parts.push(a.an + ' ' + esc(T.de)); if (a.autre) parts.push(a.autre + ' sans marque notée');
+    return '<div class="card"><div><div class="s sb mut">Changement de lait · jour ' + T.jour + '</div><div class="b">' + esc(T.de) + ' → ' + esc(T.vers) + '</div></div><div class="s sb">Aujourd\'hui : ' + (parts.length ? parts.join(' · ') : 'aucun biberon de lait infantile noté') + '</div>' +
+      '<div class="row" style="gap:6px;align-items:flex-end" role="img" aria-label="Part du nouveau lait sur les 7 derniers jours">' + T.jours.map(j => '<span style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px"><span style="width:100%;height:40px;border-radius:8px;background:var(--soft);position:relative;overflow:hidden"><i style="position:absolute;left:0;right:0;bottom:0;height:' + r(j.part * 100) + '%;background:var(--acc)"></i></span><span class="xs sb mut">' + j.lab + '</span></span>').join('') + '</div>' +
+      '<div class="xs sb mut">Part de ' + esc(T.vers) + ' dans les biberons de lait infantile, 7 derniers jours</div>' +
+      '<div class="g2"><button class="btn" data-a="fiche" data-id="translait">Conseils</button><button class="btn" data-a="transEnd">C\'est terminé</button></div></div>';
+  }
+  function transForm() {
+    const L = S.set.laits || [];
+    sheet(head('Lait infantile') + '<div class="s sb mut">Indique le lait donné aujourd\'hui. Si vous passez à un autre, remplis aussi le nouveau : l\'appli suivra la transition biberon par biberon.</div>' +
+      fld('Lait actuel', 't_de', L[0] || '', 'text', 'maxlength="24" placeholder="ex. Modilac" autocapitalize="words"') + fld('Nouveau lait (laisser vide s\'il n\'y a pas de changement)', 't_vers', '', 'text', 'maxlength="24" placeholder="ex. Gallia" autocapitalize="words"') + fld('Début du changement', 't_d', today, 'date', 'max="' + today + '"') +
+      '<label class="row" style="gap:10px"><input type="checkbox" id="t_old" checked style="width:22px;height:22px"><span class="s sb grow">Tous les biberons de lait infantile déjà notés étaient du lait actuel</span></label>' +
+      '<button class="btn pri big" data-a="transSave">Enregistrer</button>', 'trans');
+  }
+  /* Bouton « + » : un menu qui se déploie au-dessus du bouton, toutes les saisies au même endroit. */
+  let dialOpen = false;
+  function setDial(on) {
+    dialOpen = !!on;
+    if (dialOpen) {
+      const b = (a, icon, t, cls) => '<button role="menuitem" class="' + (cls || '') + '" data-a="' + a + '"><span class="lb">' + t + '</span><span class="ro">' + ic(icon, 24) + '</span></button>';
+      $('#dial').innerHTML = S.profil === 'papa' ? b('bibForm', 'biberon', 'Biberon', 'pri') + b('growForm', 'courbe', 'Mesure de ' + esc(S.set.bebe)) + b('ideeForm', 'ampoule', 'Idée ou bug') :
+        (S.chrono ? b('chrono', 'horloge', 'Tirage en cours', 'pri') : b('chronoStart', 'horloge', 'Démarrer un tirage', 'pri')) + b('pumpForm', 'crayon', 'Tirage déjà fait') + b('feedForm', 'coeur', 'Tétée') + b('bibForm', 'biberon', 'Biberon') + b('eauForm', 'goutte', 'Eau bue') + b('growForm', 'courbe', 'Mesure de ' + esc(S.set.bebe)) + b('ideeForm', 'ampoule', 'Idée ou bug');
+    }
+    document.body.classList.toggle('dial', dialOpen); $('#fab').setAttribute('aria-expanded', dialOpen ? 'true' : 'false'); histSync();
+  }
+  /* Un seul message à la fois sur l'accueil : le conseil du moment s'il est important, sinon le « Le savais-tu ? ». « Un autre » fait défiler les deux. */
+  function msgCard(photo, ins) {
+    const n = ins.length + BIENFAITS.length, k = sel.msg == null ? (ins.length && ins[0].prio >= 60 ? 0 : ins.length) : sel.msg % n;
+    if (k >= ins.length) { sel.fact = k - ins.length; return factCard(photo); }
+    const top = ins[k];
+    return '<div class="card warm"><div class="row"><div class="t grow">' + esc(top.titre) + '</div><button class="btn ghost s" data-a="msgNext" data-k="' + k + '">Un autre</button></div><div class="s sb">' + esc(top.texte) + '</div>' + (top.fiche ? '<button class="btn inv" data-a="fiche" data-id="' + top.fiche + '">Lire la fiche</button>' : '') + '</div>';
+  }
   function factCard(photo) {
     const n = BIENFAITS.length, f = BIENFAITS[((SL.diffDays('2026-01-01', today) + (sel.fact || 0)) % n + n) % n];
     const lien = f.u ? '<a class="btn inv" href="' + f.u + '" target="_blank" rel="noopener">Lire l\'étude</a>' : f.f ? '<button class="btn inv" data-a="fiche" data-id="' + f.f + '">En savoir plus</button>' : '';
@@ -201,8 +249,10 @@
     else if (retardT) aide = 'Son tirage de ' + SL.fmtH(retardT.c) + ' n\'est pas encore noté. Prends ' + B + ' le temps qu\'elle tire, même dix minutes.';
     else if (x.n >= S.set.tiragesReq) aide = 'Elle a fait tous ses tirages aujourd\'hui. Un mot gentil ce soir, et sa série continue.';
     let o = '<div class="row">' + mascot(C.nuit ? 'dodo' : 'content', 56) + '<div class="grow"><h1>' + salut + ' ' + esc(nom) + '</h1><div class="s sb mut">' + esc(B) + ', ' + ageTxt(today) + '</div></div></div>';
-    o += '<div class="card acc"><div class="row"><div class="grow"><div class="s sb">Biberons du jour</div><div class="big">' + (bd.mat + bd.inf) + ' ml</div><div class="s sb">' + bd.liste.length + ' biberon' + (bd.liste.length > 1 ? 's' : '') + (bd.mat ? ' · dont ' + bd.mat + ' ml du lait de ' + esc(who) : '') + '</div></div></div><button class="btn inv big" data-a="bibForm">' + ic('plus', 20) + 'Noter un biberon</button></div>';
-    if (bd.liste.length) o += '<div class="card">' + bd.liste.slice().reverse().map(b => '<button class="li q" data-a="bibForm" data-id="' + b.id + '"><span class="s sb mut" style="width:48px">' + b.t + '</span><span class="grow b">' + b.ml + ' ml <span class="xs sb mut">' + (b.type === 'maternel' ? 'lait maternel' : 'lait infantile') + '</span></span>' + ic('crayon', 18) + '</button>').join('') + '</div>';
+    o += '<div class="card acc"><div class="row"><div class="grow"><div class="s sb">Biberons du jour</div><div class="big">' + (bd.mat + bd.inf) + ' ml</div><div class="s sb">' + bd.liste.length + ' biberon' + (bd.liste.length > 1 ? 's' : '') + (bd.mat ? ' · dont ' + bd.mat + ' ml du lait de ' + esc(who) : '') + '</div>' + bibSum(bd.liste, 's sb') + '</div></div><button class="btn inv big" data-a="bibForm">' + ic('plus', 20) + 'Noter un biberon</button></div>';
+    o += bibQuick();
+    o += transCard();
+    if (bd.liste.length) o += '<div class="card">' + bd.liste.slice().reverse().map(b => '<button class="li q" data-a="bibForm" data-id="' + b.id + '"><span class="s sb mut" style="width:48px">' + b.t + '</span><span class="grow b">' + b.ml + ' ml <span class="xs sb mut">' + bibLab(b) + '</span></span>' + ic('crayon', 18) + '</button>').join('') + '</div>';
     o += '<div class="card"><div class="row">' + bib(SL.jourPct(S, x), fl.cur >= 7, 44) + '<div class="grow"><div class="s sb mut">La journée de ' + esc(who) + '</div><div class="b">' + x.n + ' tirage' + (x.n > 1 ? 's' : '') + ' sur ' + S.set.tiragesReq + ' · ' + r(x.ml) + ' ml</div><div class="s sb mut">Eau : ' + SL.fmtL(x.water) + ' sur ' + SL.fmtL(C.goal) + ' · série de ' + fl.cur + ' jour' + (fl.cur > 1 ? 's' : '') + '</div></div></div><div class="card warm" style="padding:10px 12px;border-radius:16px"><div class="t">Comment l\'aider</div><div class="s sb">' + esc(aide) + '</div></div></div>';
     o += prodCard(true);
     o += parcoursCard(true);
@@ -281,7 +331,10 @@
     const fs = S.feeds.slice().sort((a, b) => (a.d + a.t) < (b.d + b.t) ? 1 : -1).slice(0, 6);
     o += '<div class="card"><div class="row"><h2 class="grow">Tétées au sein</h2><button class="btn" data-a="feedForm">Noter</button></div>' + (fs.length ? fs.map(f => '<button class="li q" data-a="feedForm" data-id="' + f.id + '"><span class="grow"><span class="b">' + fmtDate(f.d) + ' à ' + f.t + '</span><br><span class="xs sb mut">' + (f.refus ? 'Il a refusé le sein' : (f.min ? f.min + ' min' : 'Tétée') + (f.cote ? ' · côté ' + f.cote : '')) + '</span></span>' + ic('crayon', 18) + '</button>').join('') : '<div class="mut sb">Aucune tétée notée.</div>') + '<button class="btn inv" data-a="fiche" data-id="refus">Il refuse le sein : que faire ?</button></div>';
     const bd = SL.bottlesDay(S, today);
-    o += '<div class="card"><div class="row"><div class="grow"><h2>Biberons du jour</h2><div class="s sb mut">' + (bd.liste.length ? (bd.mat + bd.inf) + ' ml en ' + bd.liste.length + ' biberon' + (bd.liste.length > 1 ? 's' : '') + (bd.mat ? ', dont ' + bd.mat + ' ml de ton lait' : '') : 'Aucun biberon noté aujourd\'hui') + '</div></div><button class="btn" data-a="bibForm">Noter</button></div>' + bd.liste.map(b => '<button class="li q" data-a="bibForm" data-id="' + b.id + '"><span class="s sb mut" style="width:48px">' + b.t + '</span><span class="grow b">' + b.ml + ' ml <span class="xs sb mut">' + (b.type === 'maternel' ? 'lait maternel' : 'lait infantile') + '</span></span>' + ic('crayon', 18) + '</button>').join('') + '</div>';
+    { const y = SL.day(D, SL.addDays(today, -1)), nuitF = C.x.feeds.filter(f => f.t < '08:00').concat(y.feeds.filter(f => f.t >= '21:00')), refus = nuitF.filter(f => f.refus).length;
+      if (S.profil !== 'papa') o += '<div class="card"><div class="row"><div class="grow"><div class="s sb mut">Cette nuit</div><div class="b">' + (nuitF.length ? (nuitF.length - refus) + ' tétée' + (nuitF.length - refus > 1 ? 's' : '') + (refus ? ' · ' + refus + ' refus du sein' : '') : 'Rien de noté') + '</div></div><button class="btn" data-a="feedForm">Noter</button></div></div>'; }
+    o += transCard();
+    o += '<div class="card"><div class="row"><div class="grow"><h2>Biberons du jour</h2><div class="s sb mut">' + (bd.liste.length ? (bd.mat + bd.inf) + ' ml en ' + bd.liste.length + ' biberon' + (bd.liste.length > 1 ? 's' : '') + (bd.mat ? ', dont ' + bd.mat + ' ml de ton lait' : '') : 'Aucun biberon noté aujourd\'hui') + '</div>' + bibSum(bd.liste, 's sb mut') + '</div><button class="btn" data-a="bibForm">Noter</button></div>' + bd.liste.map(b => '<button class="li q" data-a="bibForm" data-id="' + b.id + '"><span class="s sb mut" style="width:48px">' + b.t + '</span><span class="grow b">' + b.ml + ' ml <span class="xs sb mut">' + bibLab(b) + '</span></span>' + ic('crayon', 18) + '</button>').join('') + '</div>';
     o += '<div class="card"><h2>Toutes les mesures</h2>' + (G.length ? G.slice().reverse().map(m => '<button class="li q" data-a="growForm" data-id="' + m.id + '"><span class="grow"><span class="b">' + fmtDate(m.d) + '</span> <span class="xs sb mut">' + ageTxt(m.d) + '</span><br><span class="s sb">' + [m.kg ? String(m.kg).replace('.', ',') + ' kg' : '', m.cm ? String(m.cm).replace('.', ',') + ' cm' : '', m.pc ? 'tête ' + String(m.pc).replace('.', ',') + ' cm' : ''].filter(Boolean).join(' · ') + '</span></span>' + ic('crayon', 18) + '</button>').join('') : '<div class="mut sb">Aucune mesure.</div>') + '</div>';
     return o;
   }
@@ -306,6 +359,7 @@
   function vTrophees() {
     const fl = C.fl, lvl = C.lvl, qs = SL.quests(S, D, today), pct = SL.jourPct(S, C.x), ep = SL.etapeProg(S, D, today), hot = fl.cur >= 7;
     let o = '<div class="row"><div class="grow"><h1>Mes trophées</h1><div class="s sb mut">Tout ce que tu gagnes est à toi</div></div>' + ptsChip(C.pts) + '</div>';
+    o += parcoursCard(S.profil === 'papa');
     o += '<div class="card"><div class="row" style="gap:16px">' + bib(pct, hot, 72) + '<div class="grow"><div class="s sb mut">Biberon du jour</div><div class="mid">' + pct + ' %</div><div class="s sb">' + (hot ? 'Biberon en feu : ' + fl.cur + ' jours de suite !' : fl.cur ? fl.cur + ' jour' + (fl.cur > 1 ? 's' : '') + ' de suite. À 7, il prend feu.' : 'Remplis-le aujourd\'hui pour lancer ta série.') + '</div><div class="xs sb mut">Ton record : ' + fl.rec + ' jour' + (fl.rec > 1 ? 's' : '') + '</div></div></div>' +
       '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px">' + fl.week.map((w, i) => '<div class="day ' + w.etat + '">' + 'LMMJVSD'[i] + '</div>').join('') + '</div>' +
       '<div class="card warm s sb" style="padding:10px 12px;border-radius:16px">' + (fl.ind ? fl.ind + ' indulgence' + (fl.ind > 1 ? 's' : '') + ' en réserve : un jour raté ne casse pas ta série.' : 'Tous les 7 jours de suite, tu gagnes une indulgence qui protège ta série d\'un jour raté.') + ' Un jour compte avec ' + S.set.tiragesReq + ' tirages et ' + S.set.eauPct + ' % de ton eau.</div></div>';
@@ -372,6 +426,7 @@
     $('#view').innerHTML = (VIEWS[view] || vAccueil)();
     const TABS = S.profil === 'papa' ? TABS_ALL.filter(t => t[0] !== 'eau') : TABS_ALL; $('#nav').style.gridTemplateColumns = 'repeat(' + TABS.length + ',minmax(0,1fr))';
     $('#nav').innerHTML = TABS.map(t => '<button class="' + (view === t[0] ? 'on' : '') + '" data-a="go" data-v="' + t[0] + '"' + (view === t[0] ? ' aria-current="page"' : '') + '>' + ic(t[1]) + esc(t[2] || S.set.bebe) + '</button>').join('');
+    const fb = $('#fab'); if (fb) { if (!fb.firstChild) fb.innerHTML = ic('plus', 30); const cache = view === 'reglages' || view === 'idees' || view === 'fiche'; fb.style.display = cache ? 'none' : ''; if (cache && dialOpen) { dialOpen = false; document.body.classList.remove('dial'); } }
     histSync();
   }
   function go(v, a) { if (view !== 'fiche') go.prev = view; view = v; arg = a || null; compute(); render(); window.scrollTo(0, 0); }
@@ -383,7 +438,7 @@
      On garde dans l'historique du navigateur autant d'entrées que de « niveaux » ouverts (une fenêtre, une page, une fiche dans la Bible). */
   let hSkip = 0, hSkipT = 0, hQueued = false;
   const hReal = () => (history.state && history.state.sl) || 0;
-  function histWant() { return (sheetKind && sheetKind !== 'eauask' ? 1 : 0) + (view !== 'accueil' ? 1 : 0) + (view === 'fiche' && go.prev && go.prev !== 'accueil' && go.prev !== 'fiche' ? 1 : 0); }
+  function histWant() { return (dialOpen ? 1 : 0) + (sheetKind && sheetKind !== 'eauask' ? 1 : 0) + (view !== 'accueil' ? 1 : 0) + (view === 'fiche' && go.prev && go.prev !== 'accueil' && go.prev !== 'fiche' ? 1 : 0); }
   /* Regroupé en fin de geste : fermer une fenêtre puis en ouvrir une autre dans la foulée ne touche pas à l'historique. */
   function histSync() { if (hQueued) return; hQueued = true; Promise.resolve().then(() => { hQueued = false; histNow(); }); }
   function histNow() {
@@ -396,7 +451,8 @@
   }
   window.addEventListener('popstate', () => {
     if (hSkip > 0) { hSkip = 0; histNow(); return; }
-    if (sheetKind && sheetKind !== 'eauask') A.close();
+    if (dialOpen) setDial(false);
+    else if (sheetKind && sheetKind !== 'eauask') A.close();
     else if (view === 'fiche') A.back();
     else if (view !== 'accueil') go('accueil');
     histSync();
@@ -430,9 +486,15 @@
     sheet(head(m ? 'Modifier la mesure' : 'Nouvelle mesure') + '<input type="hidden" id="g_id" value="' + (id || '') + '">' + fld('Date', 'g_date', m ? m.d : today, 'date') + '<div class="g3">' + fld('Poids (kg)', 'g_kg', m ? m.kg : '', 'text', 'inputmode="decimal"') + fld('Taille (cm)', 'g_cm', m ? m.cm : '', 'text', 'inputmode="decimal"') + fld('Tour de tête (cm)', 'g_pc', m ? m.pc : '', 'text', 'inputmode="decimal"') + '</div><button class="btn pri big" data-a="growSave">Enregistrer</button>' + (m ? '<button class="btn ghost" data-a="growDel" data-id="' + m.id + '">Supprimer</button>' : ''), 'grow');
   }
   function bibForm(id) {
-    const b = id ? S.bottles.find(z => z.id === id) : null;
-    sheet(head(b ? 'Modifier le biberon' : 'Noter un biberon') + '<input type="hidden" id="b_id" value="' + (id || '') + '"><label class="f">Quel lait ?<select id="b_type"><option value="maternel"' + (!b || b.type === 'maternel' ? ' selected' : '') + '>Lait maternel</option><option value="infantile"' + (b && b.type !== 'maternel' ? ' selected' : '') + '>Lait infantile</option></select></label>' + fld('Quantité bue (ml)', 'b_ml', b ? b.ml : '', 'number', 'inputmode="numeric"') + '<div class="g4">' + [30, 60, 90, 120, 150, 180, 210, 240].map(v => '<button class="btn" data-a="bset" data-ml="' + v + '">' + v + '</button>').join('') + '</div><div class="g2">' + fld('Date', 'b_date', b ? b.d : today, 'date') + fld('Heure', 'b_t', b ? b.t : hm, 'time') + '</div><button class="btn pri big" data-a="bibSave">Enregistrer</button>' + (b ? '<button class="btn ghost" data-a="bibDel" data-id="' + b.id + '">Supprimer</button>' : ''), 'bib');
+    const b = id ? S.bottles.find(z => z.id === id) : null, L = laitsOrd(), m0 = b ? (b.marque || '') : laitDefaut();
+    if (m0 && L.indexOf(m0) < 0) L.push(m0);
+    sheet(head(b ? 'Modifier le biberon' : 'Noter un biberon') + '<input type="hidden" id="b_id" value="' + (id || '') + '"><label class="f">Quel lait ?<select id="b_type"><option value="maternel"' + (!b || b.type === 'maternel' ? ' selected' : '') + '>Lait maternel</option><option value="infantile"' + (b && b.type !== 'maternel' ? ' selected' : '') + '>Lait infantile</option></select></label>' +
+      '<input type="hidden" id="b_marque" value="' + esc(m0) + '">' + (L.length ? '<div class="f">Marque (si lait infantile)<div class="row" style="flex-wrap:wrap;gap:8px">' + L.map(m => '<button class="chipb' + (m === m0 ? ' on' : '') + '" data-a="bmarque" data-m="' + esc(m) + '">' + esc(m) + '</button>').join('') + '</div></div>' : '') +
+      fld('Quantité bue (ml)', 'b_ml', b ? b.ml : '', 'number', 'inputmode="numeric"') + '<div class="g4">' + [30, 60, 90, 120, 150, 180, 210, 240].map(v => '<button class="btn" data-a="bset" data-ml="' + v + '">' + v + '</button>').join('') + '</div><div class="g2">' + fld('Date', 'b_date', b ? b.d : today, 'date') + fld('Heure', 'b_t', b ? b.t : hm, 'time') + '</div>' +
+      fld('Note (facultatif)', 'b_note', b && b.note ? b.note : '', 'text', 'maxlength="80" placeholder="ex. a tout bu, a régurgité"') +
+      '<button class="btn pri big" data-a="bibSave">Enregistrer</button>' + (b ? '<button class="btn ghost" data-a="bibDel" data-id="' + b.id + '">Supprimer</button>' : ''), 'bib');
   }
+
   function ideeForm() {
     sheet(head('Nouveau message') + '<label class="f">C\'est...<select id="i_type">' + Object.keys(TYPES).map(k => '<option value="' + k + '">' + (k === 'idee' ? 'Une idée ou une envie' : k === 'bug' ? 'Un bug, un truc qui ne marche pas' : 'Une question') + '</option>').join('') + '</select></label><label class="f">Ton message<textarea id="i_txt" placeholder="Raconte ce que tu voulais faire et ce qui s\'est passé."></textarea></label><label class="btn">' + ic('photo', 20) + '<span id="i_lab">Joindre une capture d\'écran</span><input type="file" accept="image/*" id="i_img" hidden></label><button class="btn pri big" data-a="ideeSave">Enregistrer</button>', 'idee');
   }
@@ -489,7 +551,7 @@
     go: d => go(d.v), back: () => go(go.prev && go.prev !== 'fiche' ? go.prev : 'bible'), fiche: d => { closeSheet(); go('fiche', d.id); }, close: () => { closeSheet(); compute(); render(); },
     syncNon: () => { S.seen.syncNon = 1; saveLocal(); render(); },
     prodJour: d => { const i = +d.i; sel.prod = sel.prod === i ? null : i; render(); },
-    factNext: () => { sel.fact = (sel.fact || 0) + 1; render(); },
+    factNext: () => { sel.fact = (sel.fact || 0) + 1; if (S.profil !== 'papa' && view === 'accueil') { const n = SL.insights(S, D, today, hm).length; sel.msg = (n + sel.fact) % (n + BIENFAITS.length); } render(); },
     syncIn: async () => { try { await window.SLSync.signIn(); } catch (e) { toast(e && e.code === 'auth/popup-blocked' ? 'La fenêtre Google a été bloquée : autorise les fenêtres pour cette page.' : 'Connexion annulée ou impossible.'); } },
     syncPair: async () => { try { await window.SLSync.pair(); render(); } catch (e) { toast('Liaison impossible pour l\'instant (' + ((e && e.code) || 'réseau') + ').'); } },
     syncRetry: () => { window.SLSync.retry(); toast('Vérification…'); },
@@ -528,8 +590,16 @@
     feedForm: d => feedForm(d.id),
     feedSave: () => { const id = val('f_id'), rec = { d: val('f_date') || today, t: val('f_t') || hm, min: num('f_min') ? r(num('f_min')) : null, cote: val('f_cote') || null, refus: $('#f_refus').checked }; if (id) Object.assign(S.feeds.find(z => z.id === id), rec); else { rec.id = SL.uid(); S.feeds.push(rec); } closeSheet(); commit(rec.refus ? 'Noté. Tu as proposé, c\'est ce qui compte.' : 'Tétée notée'); if (rec.refus && !id) fete('texte', '<div class="card" style="align-items:center;text-align:center">' + mascot('content', 84) + '<h2>Ce n\'est pas toi qu\'il refuse</h2><div class="sb">Il s\'impatiente parce que le biberon coule plus vite. Un tirage dans l\'heure garde ta production intacte, et te rapporte un bonus.</div></div><button class="btn" data-a="fiche" data-id="refus">Lire la fiche complète</button>'); },
     feedDel: d => { S.feeds = S.feeds.filter(f => f.id !== d.id); closeSheet(); commit('Tétée supprimée'); },
+    bibQ: d => { const b = { id: SL.uid(), d: today, t: hm, type: d.type === 'maternel' ? 'maternel' : 'infantile', ml: Number(d.ml) }; if (b.type === 'infantile' && d.marque) b.marque = d.marque; S.bottles.push(b); sel.bib = { id: b.id, at: Date.now() }; commit('Biberon noté : ' + b.ml + ' ml à ' + b.t); },
+    add: () => setDial(!dialOpen),
     bibForm: d => bibForm(d.id), bset: d => { $('#b_ml').value = d.ml; },
-    bibSave: () => { const id = val('b_id'), ml = num('b_ml'); if (!ml || ml <= 0 || ml > 500) return toast('Indique la quantité bue, en ml.'); const rec = { d: val('b_date') || today, t: val('b_t') || hm, type: val('b_type'), ml: r(ml) }; if (id) Object.assign(S.bottles.find(z => z.id === id), rec); else { rec.id = SL.uid(); S.bottles.push(rec); } closeSheet(); commit('Biberon noté'); },
+    bibSave: () => { const id = val('b_id'), ml = num('b_ml'); if (!ml || ml <= 0 || ml > 500) return toast('Indique la quantité bue, en ml.'); const type = val('b_type'), marque = type === 'maternel' ? '' : val('b_marque').trim(), note = val('b_note').trim(), rec = { d: val('b_date') || today, t: val('b_t') || hm, type, ml: r(ml) }; let o; if (id) { o = S.bottles.find(z => z.id === id); Object.assign(o, rec); } else { rec.id = SL.uid(); S.bottles.push(rec); o = rec; } if (marque) o.marque = marque; else delete o.marque; if (note) o.note = note; else delete o.note; closeSheet(); commit('Biberon noté'); },
+    bmarque: d => { $('#b_marque').value = d.m; document.querySelectorAll('#sheetIn .chipb').forEach(c => c.classList.toggle('on', c.dataset.m === d.m)); if ($('#b_type').value === 'maternel') $('#b_type').value = 'infantile'; },
+    transForm: () => transForm(),
+    transSave: () => { const cap = v => v.trim().replace(/\s+/g, ' ').slice(0, 24), de = cap(val('t_de')), vers = cap(val('t_vers')), dd = val('t_d') || today; if (!de) return toast('Indique au moins le lait actuel.'); if (vers && vers.toLowerCase() === de.toLowerCase()) return toast('Le nouveau lait est le même que l\'actuel.'); S.set.laits = vers ? [de, vers] : [de]; S.set.transition = vers ? { de, vers, debut: dd > today ? today : dd } : null; if ($('#t_old').checked) for (const b of S.bottles) if (b.type !== 'maternel' && !b.marque) b.marque = de; closeSheet(); commit(vers ? 'Changement de lait noté : ' + de + ' vers ' + vers : 'Lait noté : ' + de); },
+    transEnd: () => { const t = S.set.transition; if (!t) return; S.set.laits = [t.vers].concat((S.set.laits || []).filter(x => x !== t.vers && x !== t.de)); S.set.transition = null; commit('Transition terminée : ' + t.vers + ' devient le lait par défaut.'); },
+    msgNext: d => { const n = SL.insights(S, D, today, hm).length + BIENFAITS.length; sel.msg = ((d && d.k != null ? Number(d.k) : (sel.msg || 0)) + 1) % n; render(); },
+    dialClose: () => setDial(false),
     bibDel: d => { S.bottles = S.bottles.filter(b => b.id !== d.id); closeSheet(); commit('Biberon supprimé'); },
     growForm: d => growForm(d.id),
     growSave: () => { const id = val('g_id'), rec = { d: val('g_date') || today, kg: num('g_kg'), cm: num('g_cm'), pc: num('g_pc') }; if (!rec.kg && !rec.cm && !rec.pc) return toast('Indique au moins une mesure.'); if (id) Object.assign(S.growth.find(z => z.id === id), rec); else { rec.id = SL.uid(); S.growth.push(rec); } S.growth.sort((a, b) => a.d < b.d ? -1 : 1); closeSheet(); commit('Mesure enregistrée'); },
@@ -558,7 +628,7 @@
     },
     haTest: async () => { A.saveSet(); try { await ha('/api/'); toast('Liaison réussie avec Home Assistant'); } catch (e) { toast('Pas de réponse de Home Assistant (' + e.message + ').'); } }
   };
-  document.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (!t) { if (e.target.id === 'sheet' && sheetKind !== 'chrono' && sheetKind !== 'eauask') A.close(); return; } const f = A[t.dataset.a]; if (f) { e.preventDefault(); f(t.dataset); } });
+  document.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (!t) { if (e.target.id === 'sheet' && sheetKind !== 'chrono' && sheetKind !== 'eauask') A.close(); return; } const f = A[t.dataset.a]; if (f) { e.preventDefault(); if (dialOpen && t.dataset.a !== 'add') setDial(false); f(t.dataset); } });
 
   /* ---------- Démarrage ---------- */
   async function start() {
