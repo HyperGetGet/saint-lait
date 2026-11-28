@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.8.1', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.8.2', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let S, D, now, today, hm, C = {}, view = 'accueil', arg = null, PH = {}, timer = null, sel = {}, sheetKind = null;
 
@@ -15,6 +15,8 @@
   };
   function load() {
     try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
+    /* Filet de sécurité : à la première ouverture de chaque jour, une copie des données telles qu'elles étaient est gardée sur le téléphone (aujourd'hui + la veille), avant que la synchronisation ne touche à quoi que ce soit. */
+    try { const brut = localStorage.getItem(KEY), j = SL.ymd(new Date()); if (brut && brut.length > 300) { let c1 = null; try { c1 = JSON.parse(localStorage.getItem(KEY + '.sauv1')); } catch (e) {} if (!c1 || c1.j !== j) { if (c1) localStorage.setItem(KEY + '.sauv2', JSON.stringify(c1)); localStorage.setItem(KEY + '.sauv1', JSON.stringify({ j, s: brut })); } } } catch (e) {}
     const def = SL.defaults(SL.ymd(new Date()));
     if (!S || !S.set) S = def;
     for (const k in def) if (S[k] === undefined) S[k] = def[k];
@@ -117,6 +119,9 @@
     if (S.set.theme === 'paysage') o += '<div class="vue" aria-hidden="true"></div>';
     o += '<div class="bubble">' + esc(bulle) + '</div>';
     if (window.SLSync && !window.SLSync.status().user && !S.seen.syncNon) o += '<div class="card"><div class="b">Relie vos deux téléphones</div><div class="s sb mut">Tout ce que vous notez apparaît chez l\'autre. Ça prend une minute.</div><div class="g2"><button class="btn pri" data-a="go" data-v="reglages">Relier</button><button class="btn" data-a="syncNon">Plus tard</button></div></div>';
+    const ys = window.SLSync && window.SLSync.status();
+    if (ys && ys.user && !S.sync.code && ((ys.attente && Date.now() - ys.depuis > 30000) || ys.etat === 'erreur' || ys.etat === 'refuse'))
+      o += '<button class="card warm s sb" data-a="go" data-v="reglages" id="syncAlerte" style="padding:10px 14px;text-align:left">' + (ys.attente ? ys.attente + (ys.attente > 1 ? ' notes attendent' : ' note attend') + ' le réseau pour partir vers l\'autre téléphone.' : 'La synchronisation est en pause, un nouvel essai se fait tout seul.') + ' Rien n\'est perdu.</button>';
     o += msgCard(photo, ins);
     if (!papa && hm >= '17:00' && !fl.ok && fl.base > 0) {
       const m = []; if (fl.manque.tirages) m.push(fl.manque.tirages + ' tirage' + (fl.manque.tirages > 1 ? 's' : '')); if (fl.manque.eau) m.push(fl.manque.eau + ' ml d\'eau');
@@ -421,8 +426,11 @@
     const etat = st.etat === 'ok' ? 'Relié et synchronisé' : (st.etat !== 'ok' && S.sync.code) ? 'En attente de validation' : st.etat === 'refuse' ? 'Cet appareil n\'est pas encore autorisé' : st.etat === 'erreur' ? 'Problème de synchronisation (' + esc(st.err || '') + ')' : 'Connexion en cours…';
     o += '<div class="row"><div class="grow"><div class="b" id="syncEtat">' + etat + '</div><div class="s sb mut">' + (st.user.email ? esc(st.user.email) : 'Relié par code') + '</div></div><button class="btn ghost s" data-a="syncOut">Se déconnecter</button></div>';
     if (st.etat !== 'ok' && S.sync.code) o += '<div class="card warm" style="align-items:center;text-align:center"><div class="t">Ton code de liaison</div><div class="big" style="letter-spacing:6px">' + esc(S.sync.code) + '</div><div class="s sb">Sur un appareil déjà relié : Réglages → « Nos deux téléphones » → « Relier un autre appareil », tape ce code. Cet écran se met à jour tout seul.</div><button class="btn inv" data-a="syncRetry">J\'ai tapé le code</button></div>';
-    else if (st.etat === 'refuse') o += '<div class="card warm s sb" style="padding:10px 12px;border-radius:16px">Cette adresse Google n\'est pas autorisée. Le plus simple : relier ce téléphone avec un code.</div><button class="btn pri" data-a="syncPair">Relier avec un code</button>';
-    if (st.etat === 'ok') o += '<div class="card ok s sb" style="padding:10px 12px;border-radius:16px">Ce téléphone est bien relié : il n\'y a rien d\'autre à faire ici.</div><label class="f">Pour ajouter un autre téléphone (facultatif) : tape ici le code affiché sur son écran<input id="s_code" type="text" autocapitalize="characters" autocomplete="off" maxlength="6" placeholder="6 caractères" style="letter-spacing:4px;font-weight:800;text-transform:uppercase"></label><button class="btn" data-a="syncApprove">Valider le code de l\'autre téléphone</button>';
+    else if (st.etat === 'refuse') o += st.user.email ? '<div class="card warm s sb" style="padding:10px 12px;border-radius:16px">Cette adresse Google n\'est pas autorisée. Le plus simple : relier ce téléphone avec un code.</div><button class="btn pri" data-a="syncPair">Relier avec un code</button>'
+      : '<div class="card warm s sb" style="padding:10px 12px;border-radius:16px">La base ne répond pas à ce téléphone pour l\'instant. Rien n\'est perdu : tes notes restent ici et repartiront toutes seules. Un nouvel essai se fait automatiquement.</div><div class="g2"><button class="btn pri" data-a="syncRetry">Réessayer maintenant</button><button class="btn" data-a="syncPair">Relier de nouveau</button></div>';
+    else if (st.etat === 'erreur') o += '<div class="card warm s sb" style="padding:10px 12px;border-radius:16px">Rien n\'est perdu : tes notes restent sur ce téléphone et repartiront toutes seules. Un nouvel essai se fait automatiquement.</div><button class="btn pri" data-a="syncRetry">Réessayer maintenant</button>';
+    if (st.attente) o += '<div class="card warm s sb" style="padding:10px 12px;border-radius:16px">' + st.attente + (st.attente > 1 ? ' notes ne sont pas encore parties' : ' note n\'est pas encore partie') + ' vers l\'autre téléphone. Elles partent dès qu\'il y a du réseau, appli ouverte.</div>';
+    if (st.etat === 'ok') o += '<div class="card ok s sb" style="padding:10px 12px;border-radius:16px">Ce téléphone est bien relié : il n\'y a rien d\'autre à faire ici.' + (st.quand ? ' Dernier échange à ' + SL.fmtH(SL.hm(new Date(st.quand))) + '.' : '') + '</div><button class="btn ghost s" data-a="syncFull">Il manque quelque chose ? Tout revérifier</button><label class="f">Pour ajouter un autre téléphone (facultatif) : tape ici le code affiché sur son écran<input id="s_code" type="text" autocapitalize="characters" autocomplete="off" maxlength="6" placeholder="6 caractères" style="letter-spacing:4px;font-weight:800;text-transform:uppercase"></label><button class="btn" data-a="syncApprove">Valider le code de l\'autre téléphone</button>';
     o += '<label class="f">Ce téléphone est celui de<select id="s_profil" data-chg="profil"><option value="maman"' + (S.profil === 'maman' ? ' selected' : '') + '>' + esc(S.set.prenom || 'Maman') + ' (tirages, eau, récompenses)</option><option value="papa"' + (S.profil === 'papa' ? ' selected' : '') + '>' + esc(S.set.papa || 'Papa') + ' (biberons, mesures)</option></select></label>';
     if (st.etat === 'ok' && st.user.email) o += '<label class="f">Ou autoriser une adresse Gmail (connexion Google sur ordinateur)<input id="s_allow" type="email" placeholder="prenom.nom@gmail.com"></label><button class="btn" data-a="syncAllow">Autoriser cette adresse</button>';
     return o + '</div>';
@@ -566,6 +574,7 @@
     syncIn: async () => { try { await window.SLSync.signIn(); } catch (e) { toast(e && e.code === 'auth/popup-blocked' ? 'La fenêtre Google a été bloquée : autorise les fenêtres pour cette page.' : 'Connexion annulée ou impossible.'); } },
     syncPair: async () => { try { await window.SLSync.pair(); render(); } catch (e) { toast('Liaison impossible pour l\'instant (' + ((e && e.code) || 'réseau') + ').'); } },
     syncRetry: () => { window.SLSync.retry(); toast('Vérification…'); },
+    syncFull: () => { window.SLSync.full(); toast('Je relis toute la base et je renvoie ce qui manque…'); },
     syncApprove: async () => { const c = val('s_code'); if (c.trim().length < 6) return toast('Le code fait 6 caractères.'); try { await window.SLSync.approve(c); $('#s_code').value = ''; toast('Appareil relié. Il se met à jour dans quelques secondes.'); } catch (e) { toast(e && e.message === 'inconnu' ? 'Code inconnu : vérifie les caractères sur l\'autre écran.' : 'Liaison impossible (' + ((e && e.code) || 'réseau') + ').'); } },
     syncOut: async () => { await window.SLSync.signOut(); S.sync = { last: 0, h: {}, init: false, mh: null }; saveLocal(); render(); toast('Déconnecté. Tes données restent sur ce téléphone.'); },
     syncAllow: async () => { const e = val('s_allow').trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(e)) return toast('Écris une adresse e-mail complète.'); try { await window.SLSync.allow(e); toast(e + ' peut maintenant se connecter.'); $('#s_allow').value = ''; } catch (err) { toast('Seul le propriétaire de la base peut autoriser une adresse.'); } },

@@ -395,15 +395,34 @@
     for (const k in SL.KINDS) for (const r of S[SL.KINDS[k]]) { if (!r.id) r.id = SL.uid(); here.add(r.id); const d = clean(r), h = SL.hash(d); if (S.sync.h[r.id] !== h) sets.push({ id: r.id, k, d, h }); }
     return { sets, dels: Object.keys(S.sync.h).filter(id => !here.has(id)) };
   };
-  SL.syncMark = (S, sets, dels) => { for (const r of sets) S.sync.h[r.id] = r.h; for (const id of dels) delete S.sync.h[id]; };
+  /* « q » = ce qui est parti mais dont la base n'a pas encore accusé réception (pas de réseau, appli fermée trop vite…). */
+  SL.syncMark = (S, sets, dels, now) => { const q = S.sync.q = S.sync.q || {}; if ((sets.length || dels.length) && !S.sync.qt) S.sync.qt = now || Date.now(); for (const r of sets) { S.sync.h[r.id] = r.h; q[r.id] = r.h; } for (const id of dels) { delete S.sync.h[id]; q[id] = 'x'; } };
+  /* La base a confirmé : ces notes sont arrivées. */
+  SL.syncAck = (S, sets, dels) => { const q = S.sync.q || {}; for (const r of sets) if (q[r.id] === r.h) delete q[r.id]; for (const id of dels) if (q[id] === 'x') delete q[id]; if (!Object.keys(q).length) delete S.sync.qt; };
+  /* Envoi refusé ou jamais confirmé : on oublie qu'on l'a envoyé, pour qu'il reparte au prochain essai. Sans ids : tout ce qui attend. */
+  /* « ? » = note de ce téléphone à renvoyer ; « - » = suppression à renvoyer. Tant qu'un de ces repères est là, la version de la base ne peut pas écraser celle du téléphone. */
+  SL.syncRequeue = (S, ids) => { const q = S.sync.q || {}; let n = 0; for (const id of ids || Object.keys(q)) { if (!(id in q)) continue; S.sync.h[id] = q[id] === 'x' ? '-' : '?'; delete q[id]; n++; } if (!Object.keys(q).length) delete S.sync.qt; return n; };
+  /* Vérification complète : « vus » = tout ce que contient la base. Ce que ce téléphone croyait envoyé et qui n'y est pas repart. */
+  SL.syncHeal = (S, vus) => { const ici = new Set(); for (const k in SL.KINDS) for (const r of S[SL.KINDS[k]]) ici.add(r.id); let n = 0; for (const id of Object.keys(S.sync.h)) if (!vus.has(id)) { if (ici.has(id)) { S.sync.h[id] = '?'; n++; } else delete S.sync.h[id]; } return n; };
+  SL.syncAttente = S => Object.keys((S.sync && S.sync.q) || {}).length;
   /* Applique ce qui vient de l'autre téléphone. Renvoie le nombre de changements réels. */
-  SL.syncApply = (S, docs) => {
-    let n = 0;
+  SL.syncApply = (S, docs, vuJusqua) => {
+    let n = 0; const q = S.sync.q || {};
+    /* « vuJusqua » = date du dernier changement de la base que ce téléphone avait déjà reçu. Si la base ressert une version plus ancienne que ça (relecture complète)
+       et qu'elle diffère de la note d'ici, c'est que la correction faite ici n'est jamais arrivée : on garde celle d'ici et on la renvoie. */
+    const dejaVu = doc => vuJusqua > 0 && doc.s > 0 && doc.s <= vuJusqua - 5000;
+    /* Une note modifiée ICI et pas encore arrivée dans la base (envoi en cours, perdu ou à renvoyer) : la base ne doit jamais l'écraser ni la supprimer. Elle repartira et c'est elle qui fera foi. */
+    const aMoi = (id, r) => (id in q) || (S.sync.h[id] !== undefined && S.sync.h[id] !== SL.hash(clean(r)));
     for (const doc of docs) {
-      if (doc.x) { for (const k in SL.KINDS) { const a = S[SL.KINDS[k]], i = a.findIndex(r => r.id === doc.id); if (i >= 0) { a.splice(i, 1); n++; } } delete S.sync.h[doc.id]; continue; }
+      if (doc.x) {
+        let garde = false;
+        for (const k in SL.KINDS) { const a = S[SL.KINDS[k]], i = a.findIndex(r => r.id === doc.id); if (i >= 0) { if (aMoi(doc.id, a[i])) garde = true; else { a.splice(i, 1); n++; } } }
+        if (!garde) delete S.sync.h[doc.id]; continue;
+      }
       const name = SL.KINDS[doc.k]; if (!name || !doc.d) continue;
       const a = S[name], h = SL.hash(doc.d), i = a.findIndex(r => r.id === doc.id), rec = Object.assign({ id: doc.id }, doc.d);
-      if (i < 0) { a.push(rec); n++; } else if (SL.hash(clean(a[i])) !== h) { a[i] = rec; n++; }
+      if (i < 0) { /* note connue de ce téléphone (repère présent) mais absente ici = */ if ((doc.id in q) || S.sync.h[doc.id] !== undefined) continue; /* supprimée ici et la suppression n'est pas encore arrivée dans la base (envoi en cours, perdu, ou synchro bloquée à ce moment-là) : on ne la fait pas réapparaître */ a.push(rec); n++; }
+      else if (SL.hash(clean(a[i])) !== h) { if (aMoi(doc.id, a[i])) continue; if (dejaVu(doc)) { S.sync.h[doc.id] = '?'; continue; } a[i] = rec; n++; }
       S.sync.h[doc.id] = h;
     }
     if (n) S.growth.sort((a, b) => a.d < b.d ? -1 : 1);
