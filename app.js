@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.8.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.8.1', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let S, D, now, today, hm, C = {}, view = 'accueil', arg = null, PH = {}, timer = null, sel = {}, sheetKind = null;
 
@@ -95,39 +95,49 @@
     return out;
   }
   function vAccueil() {
-    if (S.profil === 'papa') return vAccueilPapa();
+    const papa = S.profil === 'papa', who = S.set.prenom || 'Maman', B = S.set.bebe;
     const h = now.getHours(), salut = h < 5 ? 'Bonne nuit' : h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir', fl = C.fl, x = C.x;
     const mood = SL.mood(S, D, today, hm, C.nuit), slots = slotsToday(), next = slots.find(s => !s.n), y = SL.day(D, SL.addDays(today, -1));
     const photo = S.photos.length ? PH['photo:' + S.photos[SL.diffDays('2026-01-01', today) % S.photos.length]] : null;
-    const ins = SL.insights(S, D, today, hm);
+    const ins = papa ? [] : SL.insights(S, D, today, hm);
+    /* Chez Gaétan, la bulle ne parle pas d'eau à boire : elle dit comment aider aujourd'hui. */
+    let bulle = mood.t, nom = S.set.prenom || '';
+    if (papa) {
+      const u = window.SLSync && window.SLSync.status().user, exp0 = SL.waterExpected(S, hm), retardT = slots.find(z => !z.n && SL.min(z.c) + 45 < SL.min(hm));
+      nom = S.set.papa || (u && u.nom ? u.nom.split(' ')[0] : 'Papa');
+      bulle = 'Tout roule aujourd\'hui. Dis-lui qu\'elle assure : ça compte plus qu\'on ne croit.';
+      if (retardT) bulle = 'Le tirage de ' + SL.fmtH(retardT.c) + ' n\'est pas encore noté. Prends ' + B + ' le temps qu\'elle tire, même dix minutes.';
+      else if (x.water < exp0 - C.goal / 8 && hm >= '08:30') bulle = who + ' est en retard sur son eau. Apporte-lui un grand verre sans rien dire, c\'est le meilleur rappel.';
+      else if (x.n >= S.set.tiragesReq) bulle = 'Tous les tirages du jour sont faits. Un mot gentil ce soir, et la série continue.';
+    }
     const pct = SL.jourPct(S, x), qs = SL.quests(S, D, today), todo = qs.filter(q => !q.done).slice(0, 3);
     let o = '<div class="row" style="justify-content:flex-end;gap:6px;margin-bottom:-6px"><span class="grow s sb">' + meteoTxt() + '</span><button class="ib" data-a="go" data-v="bible" aria-label="La Bible du lait">' + ic('livre', 20) + '</button><button class="ib" data-a="go" data-v="idees" aria-label="Boîte à idées">' + ic('ampoule', 20) + '</button><button class="ib" data-a="go" data-v="reglages" aria-label="Réglages">' + ic('reglage', 20) + '</button></div>';
-    o += '<div class="row">' + mascot(mood.m, 56) + '<div class="grow"><h1>' + salut + (S.set.prenom ? ' ' + esc(S.set.prenom) : '') + '</h1><div class="s sb mut">' + esc(C.lvl.nom) + ' · grade ' + C.lvl.i + ' sur ' + C.lvl.total + '</div></div>' +
+    o += '<div class="row">' + mascot(papa ? (C.nuit ? 'dodo' : 'content') : mood.m, 56) + '<div class="grow"><h1>' + salut + (nom ? ' ' + esc(nom) : '') + '</h1><div class="s sb mut">' + (papa ? esc(B) + ', ' + ageTxt(today) : esc(C.lvl.nom) + ' · grade ' + C.lvl.i + ' sur ' + C.lvl.total) + '</div></div>' +
       '<button class="chip" data-a="go" data-v="trophees" aria-label="Série de ' + fl.cur + ' jours">' + ic('flamme', 18) + fl.cur + ' j</button></div>';
     if (S.set.theme === 'paysage') o += '<div class="vue" aria-hidden="true"></div>';
-    o += '<div class="bubble">' + esc(mood.t) + '</div>';
+    o += '<div class="bubble">' + esc(bulle) + '</div>';
     if (window.SLSync && !window.SLSync.status().user && !S.seen.syncNon) o += '<div class="card"><div class="b">Relie vos deux téléphones</div><div class="s sb mut">Tout ce que vous notez apparaît chez l\'autre. Ça prend une minute.</div><div class="g2"><button class="btn pri" data-a="go" data-v="reglages">Relier</button><button class="btn" data-a="syncNon">Plus tard</button></div></div>';
     o += msgCard(photo, ins);
-    if (hm >= '17:00' && !fl.ok && fl.base > 0) {
+    if (!papa && hm >= '17:00' && !fl.ok && fl.base > 0) {
       const m = []; if (fl.manque.tirages) m.push(fl.manque.tirages + ' tirage' + (fl.manque.tirages > 1 ? 's' : '')); if (fl.manque.eau) m.push(fl.manque.eau + ' ml d\'eau');
       o += '<div class="card flame"><div class="b">Ta série de ' + fl.base + ' jour' + (fl.base > 1 ? 's' : '') + ' se joue ce soir</div><div class="s sb">Il te reste ' + m.join(' et ') + ' avant minuit pour la garder.' + (fl.ind ? ' Tu as ' + fl.ind + ' indulgence' + (fl.ind > 1 ? 's' : '') + ' en réserve, mais autant la garder pour un vrai coup dur.' : '') + '</div></div>';
     }
     const yTxt = y.n && hm >= S.set.creneaux[S.set.creneaux.length - 1] ? (x.ml >= y.ml ? ' · +' + r(x.ml - y.ml) + ' ml par rapport à hier' : '') : '', inset = ' style="padding:12px 14px;border-radius:18px"';
     let suite;
-    if (S.chrono) suite = '<div class="card acc"' + inset + '><div class="row"><div class="grow"><div class="s sb">Tirage en cours</div><div class="mid" id="chronoMini">' + chronoTxt() + '</div></div><button class="btn inv" data-a="chrono">Reprendre</button></div></div>';
-    else if (next) { const dm = SL.min(next.c) - SL.min(hm); suite = '<div class="card acc"' + inset + '><div class="row"><div class="grow"><div class="s sb">Prochain tirage</div><div class="mid">' + SL.fmtH(next.c) + (dm > 0 ? ' · dans ' + dureeTxt(dm) : ' · quand tu peux') + '</div></div><button class="btn inv" data-a="chronoStart">Démarrer</button></div></div>'; }
-    else suite = '<div class="card ok"' + inset + '><div class="row"><div class="grow"><div class="b">Tous tes tirages du jour sont faits</div><div class="s sb">Un tirage bonus rapporte 25 biberons de plus.</div></div><button class="btn inv" data-a="chronoStart">Bonus</button></div></div>';
-    o += '<div class="card"><div><div class="s sb mut">Lait tiré aujourd\'hui</div><div class="big">' + r(x.ml) + ' ml</div><div class="s sb mut">' + x.n + ' tirage' + (x.n > 1 ? 's' : '') + ' sur ' + S.set.tiragesReq + yTxt + '</div></div><div class="g4">' +
+    if (S.chrono) suite = '<div class="card acc"' + inset + '><div class="row"><div class="grow"><div class="s sb">Tirage en cours</div><div class="mid" id="chronoMini">' + chronoTxt() + '</div></div>' + (papa ? '' : '<button class="btn inv" data-a="chrono">Reprendre</button>') + '</div></div>';
+    else if (next) { const dm = SL.min(next.c) - SL.min(hm); suite = '<div class="card acc"' + inset + '><div class="row"><div class="grow"><div class="s sb">Prochain tirage</div><div class="mid">' + SL.fmtH(next.c) + (dm > 0 ? ' · dans ' + dureeTxt(dm) : papa ? ' · pas encore noté' : ' · quand tu peux') + '</div></div>' + (papa ? '' : '<button class="btn inv" data-a="chronoStart">Démarrer</button>') + '</div></div>'; }
+    else suite = '<div class="card ok"' + inset + '><div class="row"><div class="grow"><div class="b">' + (papa ? 'Tous les tirages du jour sont faits' : 'Tous tes tirages du jour sont faits') + '</div>' + (papa ? '' : '<div class="s sb">Un tirage bonus rapporte 25 biberons de plus.</div>') + '</div>' + (papa ? '' : '<button class="btn inv" data-a="chronoStart">Bonus</button>') + '</div></div>';
+    o += '<div class="card"><div><div class="s sb mut">' + (papa ? 'Lait tiré par ' + esc(who) + ' aujourd\'hui' : 'Lait tiré aujourd\'hui') + '</div><div class="big">' + r(x.ml) + ' ml</div><div class="s sb mut">' + x.n + ' tirage' + (x.n > 1 ? 's' : '') + ' sur ' + S.set.tiragesReq + yTxt + '</div></div><div class="g4">' +
       slots.map(s => s.n ? '<div class="slot"><div class="xs sb mut">' + SL.fmtH(s.c) + '</div><div class="v">' + r(s.ml) + '</div></div>' : '<div class="slot todo"><div class="xs sb mut">' + SL.fmtH(s.c) + '</div><div class="xs b mut">' + (s.c < hm ? 'à faire' : 'à venir') + '</div></div>').join('') + '</div>' + suite + '</div>';
     o += bibQuick();
     o += transCard();
     const wp = Math.min(100, r(x.water / C.goal * 100)), exp = SL.waterExpected(S, hm), retard = x.water < exp - C.goal / 8 && hm >= '08:30';
-    o += '<div class="card"><div class="row"><div class="grow"><div class="s sb mut">Eau bue</div><div class="mid">' + SL.fmtL(x.water) + ' <span class="s sb mut">sur ' + SL.fmtL(C.goal) + '</span></div></div><button class="btn" data-a="go" data-v="eau">Détail</button></div><div class="bar eau"><i style="width:' + wp + '%"></i></div>' +
+    if (!papa) o += '<div class="card"><div class="row"><div class="grow"><div class="s sb mut">Eau bue</div><div class="mid">' + SL.fmtL(x.water) + ' <span class="s sb mut">sur ' + SL.fmtL(C.goal) + '</span></div></div><button class="btn" data-a="go" data-v="eau">Détail</button></div><div class="bar eau"><i style="width:' + wp + '%"></i></div>' +
       (retard ? '<div class="s sb" style="color:var(--eauInk)">Tu devrais en être à ' + SL.fmtL(exp) + ' à cette heure-ci. Un grand verre et c\'est rattrapé.</div>' : '') +
       '<div class="g3"><button class="btn eau" data-a="eau" data-ml="' + S.set.verre + '">+ ' + S.set.verre + ' ml</button><button class="btn eau" data-a="eau" data-ml="' + S.set.gourde + '">+ Gourde</button><button class="btn" data-a="eauForm">Autre</button></div></div>';
-    o += '<div class="card"><div class="row">' + bib(pct, fl.cur >= 7, 44) + '<div class="grow"><div class="s sb mut">Biberon du jour · étape ' + S.etape + ' : ' + esc(SL.ETAPES[S.etape]) + '</div><div class="b">' + qs.filter(q => q.done).length + ' objectif' + (qs.filter(q => q.done).length > 1 ? 's' : '') + ' sur ' + qs.length + '</div></div>' + ptsChip(C.pts) + '</div>' +
-      todo.map(qRow).join('') + '<button class="btn" data-a="go" data-v="trophees">Voir tous mes objectifs</button></div>';
-    o += prodCard(false);
+    o += '<div class="card"><div class="row">' + bib(pct, fl.cur >= 7, 44) + '<div class="grow"><div class="s sb mut">' + (papa ? 'Les objectifs de ' + esc(who) : 'Biberon du jour') + ' · étape ' + S.etape + ' : ' + esc(SL.ETAPES[S.etape]) + '</div><div class="b">' + qs.filter(q => q.done).length + ' objectif' + (qs.filter(q => q.done).length > 1 ? 's' : '') + ' sur ' + qs.length + '</div></div>' + ptsChip(C.pts) + '</div>' +
+      (papa ? todo.filter(z => z.q.id !== 'q_eau' && z.q.id !== 'q_verre') : todo).map(qRow).join('') + '<button class="btn" data-a="go" data-v="trophees">' + (papa ? 'Voir tous ses objectifs' : 'Voir tous mes objectifs') + '</button></div>';
+    o += prodCard(papa);
     return o;
   }
   /* Courbe de production : cette semaine face à la précédente. Toujours rassurante : la baisse est expliquée, jamais reprochée. */
@@ -212,8 +222,9 @@
   /* Biberon en un appui (demande de Mathilde pour la nuit) : les quantités les plus données, par lait. */
   function bibQuick() {
     const row = (type, cls, marque) => '<div class="g3">' + SL.bibFreq(S, today, type, marque).map(ml => '<button class="btn ' + cls + '" data-a="bibQ" data-type="' + type + '" data-ml="' + ml + '"' + (marque ? ' data-marque="' + esc(marque) + '"' : '') + '>' + ml + ' ml</button>').join('') + '</div>';
-    const l = sel.bib && Date.now() - sel.bib.at < 600000 ? S.bottles.find(b => b.id === sel.bib.id) : null, L = laitsOrd();
+    const l = sel.bib && Date.now() - sel.bib.at < 600000 ? S.bottles.find(b => b.id === sel.bib.id) : null, L = laitsOrd(), BD = SL.bottlesDay(S, today);
     return '<div class="card"><div class="row"><div class="grow"><h2>Biberon de ' + esc(S.set.bebe) + '</h2><div class="xs sb mut">Un appui et c\'est noté, à l\'heure qu\'il est</div></div><button class="btn ghost s" data-a="bibForm">Autre</button></div>' +
+      (BD.liste.length ? '<button class="li q" data-a="go" data-v="leo" style="padding:8px 0"><span class="grow" style="text-align:left"><span class="b">Aujourd\'hui : ' + (BD.mat + BD.inf) + ' ml en ' + BD.liste.length + ' biberon' + (BD.liste.length > 1 ? 's' : '') + '</span>' + bibSum(BD.liste, 'xs sb mut') + '</span></button>' : '') +
       '<div class="xs sb mut">Lait maternel</div>' + row('maternel', 'pri') + (L.length ? L.map(m => '<div class="xs sb mut">' + esc(m) + '</div>' + row('infantile', '', m)).join('') : '<div class="xs sb mut">Lait infantile</div>' + row('infantile', '')) +
       (l ? '<div class="row"><div class="grow s sb">Noté : ' + l.ml + ' ml, ' + esc(SL.bibNom(l)) + ', à ' + l.t + '</div><button class="btn ghost s" data-a="bibDel" data-id="' + l.id + '">Annuler</button></div>' : '') +
       (S.set.transition ? '' : '<button class="btn ghost s" data-a="transForm">' + (L.length ? 'Changer de lait infantile' : 'Indiquer la marque du lait infantile') + '</button>') + '</div>';
@@ -240,7 +251,7 @@
     dialOpen = !!on;
     if (dialOpen) {
       const b = (a, icon, t, cls) => '<button role="menuitem" class="' + (cls || '') + '" data-a="' + a + '"><span class="lb">' + t + '</span><span class="ro">' + ic(icon, 24) + '</span></button>';
-      $('#dial').innerHTML = S.profil === 'papa' ? b('bibForm', 'biberon', 'Biberon', 'pri') + b('growForm', 'courbe', 'Mesure de ' + esc(S.set.bebe)) + b('ideeForm', 'ampoule', 'Idée ou bug') :
+      $('#dial').innerHTML = S.profil === 'papa' ? b('bibForm', 'biberon', 'Biberon', 'pri') + b('pumpForm', 'crayon', 'Tirage déjà fait') + b('feedForm', 'coeur', 'Tétée') + b('growForm', 'courbe', 'Mesure de ' + esc(S.set.bebe)) + b('ideeForm', 'ampoule', 'Idée ou bug') :
         (S.chrono ? b('chrono', 'horloge', 'Tirage en cours', 'pri') : b('chronoStart', 'horloge', 'Démarrer un tirage', 'pri')) + b('pumpForm', 'crayon', 'Tirage déjà fait') + b('feedForm', 'coeur', 'Tétée') + b('bibForm', 'biberon', 'Biberon') + b('eauForm', 'goutte', 'Eau bue') + b('growForm', 'courbe', 'Mesure de ' + esc(S.set.bebe)) + b('ideeForm', 'ampoule', 'Idée ou bug');
     }
     document.body.classList.toggle('dial', dialOpen); $('#fab').setAttribute('aria-expanded', dialOpen ? 'true' : 'false'); histSync();
@@ -260,26 +271,6 @@
       : '<div class="card warm"><div class="t">Le savais-tu ?</div><div class="sb s">' + esc(f.t) + '</div>' + suite + '</div>';
   }
   /* Accueil du profil Papa : les biberons, et un coup d'œil sur la journée de la maman. */
-  function vAccueilPapa() {
-    const h = now.getHours(), salut = h < 5 ? 'Bonne nuit' : h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir', x = C.x, fl = C.fl, bd = SL.bottlesDay(S, today), who = S.set.prenom || 'Maman', B = S.set.bebe;
-    const u = window.SLSync && window.SLSync.status().user, nom = S.set.papa || (u && u.nom ? u.nom.split(' ')[0] : 'Papa'), exp = SL.waterExpected(S, hm), slots = slotsToday(), retardT = slots.find(z => !z.n && SL.min(z.c) + 45 < SL.min(hm));
-    let aide = 'Tout roule aujourd\'hui. Dis-lui qu\'elle assure : ça compte plus qu\'on ne croit.';
-    if (x.water < exp - C.goal / 8 && hm >= '08:30') aide = 'Elle est en retard sur son eau (' + SL.fmtL(x.water) + ' sur ' + SL.fmtL(C.goal) + '). Apporte-lui un grand verre sans rien dire, c\'est le meilleur rappel.';
-    else if (retardT) aide = 'Son tirage de ' + SL.fmtH(retardT.c) + ' n\'est pas encore noté. Prends ' + B + ' le temps qu\'elle tire, même dix minutes.';
-    else if (x.n >= S.set.tiragesReq) aide = 'Elle a fait tous ses tirages aujourd\'hui. Un mot gentil ce soir, et sa série continue.';
-    let o = '<div class="row" style="justify-content:flex-end;gap:6px;margin-bottom:-6px"><span class="grow s sb">' + meteoTxt() + '</span><button class="ib" data-a="go" data-v="bible" aria-label="La Bible du lait">' + ic('livre', 20) + '</button><button class="ib" data-a="go" data-v="idees" aria-label="Boîte à idées">' + ic('ampoule', 20) + '</button><button class="ib" data-a="go" data-v="reglages" aria-label="Réglages">' + ic('reglage', 20) + '</button></div>';
-    o += '<div class="row">' + mascot(C.nuit ? 'dodo' : 'content', 56) + '<div class="grow"><h1>' + salut + ' ' + esc(nom) + '</h1><div class="s sb mut">' + esc(B) + ', ' + ageTxt(today) + '</div></div></div>' + (S.set.theme === 'paysage' ? '<div class="vue" aria-hidden="true"></div>' : '');
-    o += '<div class="card acc"><div class="row"><div class="grow"><div class="s sb">Biberons du jour</div><div class="big">' + (bd.mat + bd.inf) + ' ml</div><div class="s sb">' + bd.liste.length + ' biberon' + (bd.liste.length > 1 ? 's' : '') + (bd.mat ? ' · dont ' + bd.mat + ' ml du lait de ' + esc(who) : '') + '</div>' + bibSum(bd.liste, 's sb') + '</div></div><button class="btn inv big" data-a="bibForm">' + ic('plus', 20) + 'Noter un biberon</button></div>';
-    o += bibQuick();
-    o += transCard();
-    if (bd.liste.length) o += '<div class="card">' + bd.liste.slice().reverse().map(b => '<button class="li q" data-a="bibForm" data-id="' + b.id + '"><span class="s sb mut" style="width:48px">' + b.t + '</span><span class="grow b">' + b.ml + ' ml <span class="xs sb mut">' + bibLab(b) + '</span></span>' + ic('crayon', 18) + '</button>').join('') + '</div>';
-    o += '<div class="card"><div class="row">' + bib(SL.jourPct(S, x), fl.cur >= 7, 44) + '<div class="grow"><div class="s sb mut">La journée de ' + esc(who) + '</div><div class="b">' + x.n + ' tirage' + (x.n > 1 ? 's' : '') + ' sur ' + S.set.tiragesReq + ' · ' + r(x.ml) + ' ml</div><div class="s sb mut">Eau : ' + SL.fmtL(x.water) + ' sur ' + SL.fmtL(C.goal) + ' · série de ' + fl.cur + ' jour' + (fl.cur > 1 ? 's' : '') + '</div></div></div><div class="card warm" style="padding:10px 12px;border-radius:16px"><div class="t">Comment l\'aider</div><div class="s sb">' + esc(aide) + '</div></div></div>';
-    o += prodCard(true);
-    o += parcoursCard(true);
-    o += factCard(null);
-    o += '<div class="g2"><button class="btn" data-a="growForm">' + ic('plus', 20) + 'Mesure</button><button class="btn" data-a="feedForm">Tétée de nuit</button></div>';
-    return o;
-  }
   function qRow(z) {
     const q = z.q, man = q.manuel;
     return '<button class="q' + (z.done ? ' done' : '') + '" ' + (man ? 'data-a="check" data-id="' + q.id + '"' : 'data-a="qInfo" data-id="' + q.id + '"') + ' aria-pressed="' + (z.done ? 'true' : 'false') + '"><span class="box">' + ic('check', 18) + '</span><span class="grow"><span class="ti sb">' + esc(q.t(S)) + '</span>' +
