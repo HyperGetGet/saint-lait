@@ -7,7 +7,44 @@ const SL = window.SL, st = { user: null, etat: 'off', err: null, quand: 0 };
 let H = null, db = null, auth = null, unsub = [], busy = false, again = false;
 
 const items = id => doc(db, 'sl', 'data', 'items', id), meta = () => doc(db, 'sl', 'meta');
-let metaPret = false, complet = false, force = false, tRetry = null, essais = 0;
+let metaPret = false, complet = false, force = false, tRetry = null, essais = 0, repEnCours = false, tRep = null, volontaire = false;
+const auPlus = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]); /* ne jamais rester bloqué sur le réseau */
+/* ---------- Liaison auto-réparante ----------
+   Chaque téléphone relié possède une clé secrète qui ne quitte pas ce téléphone, déposée dans la liste d'accès.
+   Si sa connexion à la base saute, il se représente tout seul avec sa clé : il est ré-accepté sans code, par la base elle-même si ses règles le permettent, sinon par n'importe quel autre appareil relié qui a l'appli ouverte. */
+function cleDe(S) { if (!S.sync.cle) { const a = new Uint8Array(16); crypto.getRandomValues(a); S.sync.cle = Array.from(a, b => b.toString(16).padStart(2, '0')).join(''); H.save(); } return S.sync.cle; }
+function nouveauCode() { const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 6; i++) c += abc[Math.floor(Math.random() * abc.length)]; return c; }
+/* Ce téléphone est relié et la base répond : il y dépose sa clé (une fois par identité). */
+function inscrit() {
+  const S = H.getS(), u = auth.currentUser; if (!u) return; const k = cleDe(S);
+  if (!S.sync.lie) { S.sync.lie = true; H.save(); }
+  if (S.sync.cleOk === u.uid || inscrit.enCours === u.uid) return;
+  inscrit.enCours = u.uid; /* une seule tentative à la fois */
+  setDoc(doc(db, 'acces', 'liste'), { cles: arrayUnion(k), uids: arrayUnion(u.uid) }, { merge: true }).then(() => { H.getS().sync.cleOk = u.uid; H.save(); }).catch(() => {}).then(() => { inscrit.enCours = null; });
+  setDoc(doc(db, 'cles', u.uid), { k }).catch(() => {});
+}
+/* La connexion a sauté sur un téléphone qui était relié : il se reconnecte tout seul et redemande l'accès avec sa clé. */
+async function repare() {
+  const S = H.getS(); if (volontaire || !S.sync.cle || !S.sync.lie || repEnCours || !auth || auth.currentUser) return;
+  repEnCours = true; st.etat = 'reparation'; H.onStatus();
+  try { await signInAnonymously(auth); } catch (e) { repEnCours = false; clearTimeout(tRep); tRep = setTimeout(repare, 30000); }
+}
+async function redemande(u) {
+  const S = H.getS(), k = cleDe(S);
+  try { await auPlus(setDoc(doc(db, 'cles', u.uid), { k }), 4000); } catch (e) {}
+  /* Une demande par identité : un vieux code (d'une identité précédente, ou déjà traité) ne doit jamais empêcher d'en déposer une nouvelle. */
+  if (!S.sync.code || S.sync.codeUid !== u.uid) { S.sync.code = nouveauCode(); S.sync.codeUid = u.uid; S.sync.auto = true; H.save(); }
+  try { await auPlus(setDoc(doc(db, 'demandes', S.sync.code), { uid: u.uid, de: S.profil || 'maman', quand: Date.now(), cle: k, auto: true }), 4000); } catch (e) {}
+  repEnCours = false;
+}
+/* Côté appareils reliés : accepter tout seul un téléphone connu qui revient, et signaler les autres demandes. */
+async function traiteDemandes(dem) {
+  const frais = dem.filter(d => d.uid && Date.now() - (d.quand || 0) < 24 * 3600000);
+  st.demandes = frais.filter(d => !d.cle || !d.auto).filter(d => Date.now() - (d.quand || 0) < 30 * 60000).map(d => ({ code: d.code, de: d.de || '', quand: d.quand }));
+  const connus = frais.filter(d => d.cle && d.auto);
+  if (connus.length) { try { const l = (await getDoc(doc(db, 'acces', 'liste'))).data() || {}, cles = l.cles || []; for (const d of connus) if (cles.includes(d.cle)) { await setDoc(doc(db, 'acces', 'liste'), { uids: arrayUnion(d.uid) }, { merge: true }); await deleteDoc(doc(db, 'demandes', d.code)); } } catch (e) {} }
+  H.onStatus();
+}
 function stop() { unsub.forEach(f => { try { f(); } catch (e) {} }); unsub = []; }
 function fail(e) {
   const refuse = e && e.code === 'permission-denied';
@@ -32,7 +69,8 @@ function listen() {
     snap.docChanges().forEach(c => { if (c.type === 'removed' || c.doc.metadata.hasPendingWrites) return; const v = c.doc.data(), s = v.s && v.s.toMillis ? v.s.toMillis() : 0; docs.push({ id: c.doc.id, k: v.k, x: !!v.x, d: v.d, s }); mx = Math.max(mx, s); });
     const n = SL.syncApply(S, docs, S.sync.last || 0); S.sync.last = mx;
     if (!snap.metadata.fromCache) {
-      S.sync.itemsVus = true; st.etat = 'ok'; st.quand = Date.now(); st.err = null; essais = 0; if (S.sync.code) { delete S.sync.code; H.onPaired && H.onPaired(); }
+      S.sync.itemsVus = true; st.etat = 'ok'; st.quand = Date.now(); st.err = null; essais = 0; if (S.sync.code) { const auto = S.sync.auto, code = S.sync.code; delete S.sync.code; delete S.sync.auto; delete S.sync.codeUid; deleteDoc(doc(db, 'demandes', code)).catch(() => {}); if (!auto) H.onPaired && H.onPaired(); }
+      inscrit();
       if (complet) { const vus = new Set(); snap.forEach(d => { if (!d.metadata.hasPendingWrites) vus.add(d.id); }); st.repare = SL.syncHeal(S, vus); S.sync.full = Date.now(); complet = false; force = false; }
     }
     ready(S); H.save(); H.onRemote(n); H.onStatus(); push();
@@ -54,6 +92,7 @@ function listen() {
     if (!snap.metadata.fromCache) S.sync.metaVu = true;
     ready(S); push();
   }, fail));
+  unsub.push(onSnapshot(collection(db, 'demandes'), snap => { const dem = []; snap.forEach(d => dem.push(Object.assign({ code: d.id }, d.data()))); traiteDemandes(dem); }, () => {}));
 }
 /* On n'envoie rien avant d'avoir vu au moins une fois ce que contient la base : un téléphone neuf ne doit rien écraser. */
 function ready(S) { if (!S.sync.init && S.sync.itemsVus && S.sync.metaVu) { S.sync.init = true; H.save(); } }
@@ -83,25 +122,29 @@ const api = {
   status: () => { const S = H && H.getS(); st.attente = S ? SL.syncAttente(S) : 0; st.depuis = S && S.sync.qt || 0; return st; }, push,
   /* Relit toute la base et renvoie ce qui y manque. */
   full() { force = true; relance(); },
-  async signIn() { try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) { st.err = e.code || e.message; H.onStatus(); throw e; } },
-  async signOut() { stop(); await signOut(auth); },
+  async signIn() { volontaire = false; try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) { st.err = e.code || e.message; H.onStatus(); throw e; } },
+  async signOut() { volontaire = true; stop(); await signOut(auth); },
   /* Liaison par code : ce téléphone demande l'accès, un appareil déjà relié l'accepte en tapant le code. Aucune fenêtre Google. */
   async pair() {
+    volontaire = false;
     if (!auth.currentUser) await signInAnonymously(auth);
     const S = H.getS();
-    if (!S.sync.code) {
-      const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let code = ''; for (let i = 0; i < 6; i++) code += abc[Math.floor(Math.random() * abc.length)];
-      await setDoc(doc(db, 'demandes', code), { uid: auth.currentUser.uid, de: S.profil || 'maman', quand: Date.now() });
-      S.sync.code = code; H.save();
+    if (!S.sync.code || (S.sync.codeUid && S.sync.codeUid !== auth.currentUser.uid) || S.sync.auto) {
+      const code = nouveauCode(), k = cleDe(S);
+      await setDoc(doc(db, 'demandes', code), { uid: auth.currentUser.uid, de: S.profil || 'maman', quand: Date.now(), cle: k });
+      setDoc(doc(db, 'cles', auth.currentUser.uid), { k }).catch(() => {});
+      S.sync.code = code; S.sync.codeUid = auth.currentUser.uid; delete S.sync.auto; H.save();
     }
     return S.sync.code;
   },
-  retry() { essais = 0; relance(); },
+  retry() { essais = 0; const S = H.getS(), u = auth && auth.currentUser; if (u && S.sync.auto && st.etat === 'refuse') redemande(u).then(relance); else relance(); },
   async approve(code) {
     const c = String(code).trim().toUpperCase().replace(/[^A-Z0-9]/g, ''), ref = doc(db, 'demandes', c), snap = await getDoc(ref);
     if (!snap.exists()) throw new Error('inconnu');
-    await setDoc(doc(db, 'acces', 'liste'), { uids: arrayUnion(snap.data().uid) }, { merge: true }); await deleteDoc(ref);
+    const d = snap.data(), ajout = { uids: arrayUnion(d.uid) }; if (d.cle) ajout.cles = arrayUnion(d.cle);
+    await setDoc(doc(db, 'acces', 'liste'), ajout, { merge: true }); await deleteDoc(ref);
   },
+  async refuse(code) { await deleteDoc(doc(db, 'demandes', String(code))); },
   async allow(email) { await setDoc(doc(db, 'acces', 'liste'), { emails: arrayUnion(String(email).trim().toLowerCase()) }, { merge: true }); }
 };
 export function start(hooks) {
@@ -116,6 +159,13 @@ export function start(hooks) {
   window.__veille = reveil; /* pour les tests : simule un retour après « dort » millisecondes en arrière-plan */
   const app = initializeApp(window.FB_CONFIG); auth = getAuth(app);
   try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); } catch (e) { db = initializeFirestore(app, {}); }
-  onAuthStateChanged(auth, u => { stop(); st.user = u ? { email: u.email || '', nom: u.displayName || '', anonyme: !!u.isAnonymous } : null; st.etat = u ? 'connexion' : 'off'; st.err = null; H.onStatus(); if (u) listen(); });
+  onAuthStateChanged(auth, async u => {
+    stop(); st.user = u ? { email: u.email || '', nom: u.displayName || '', anonyme: !!u.isAnonymous } : null; st.etat = u ? 'connexion' : 'off'; st.err = null; st.demandes = []; H.onStatus();
+    if (!u) return repare();
+    const S = H.getS();
+    /* Nouvelle identité sur un téléphone qui était relié (connexion perdue puis rétablie) : il redemande l'accès avec sa clé avant d'écouter. */
+    if (u.isAnonymous && S.sync.lie && S.sync.cle && S.sync.cleOk !== u.uid) await redemande(u);
+    listen();
+  });
   window.SLSync = api; return api;
 }
