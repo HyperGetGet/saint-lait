@@ -1,7 +1,8 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.10.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.11.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  window.SL_VERSION = VERSION;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let rev = 0; /* numéro de la dernière écriture connue sur le disque */
   let S, D, now, today, hm, C = {}, view = 'accueil', arg = null, PH = {}, timer = null, sel = {}, sheetKind = null;
@@ -72,7 +73,7 @@
       if (!discret && S && S.ideas && !S.ideas.some(i => i.auto === cle) && S.ideas.filter(i => i.auto && i.d === j).length < 5) { S.ideas.push({ id: SL.uid(), d: j, t: SL.hm(new Date()), type: 'bug', txt: 'Rapport automatique (v' + VERSION + (ou ? ', ' + ou : '') + ') : ' + m, de: S.profil, auto: cle }); saveLocal(); try { if (window.SLSync) window.SLSync.push(); } catch (x) {} }
     } catch (x) {}
   }
-  function persist() { saveLocal(); try { haPush(); } catch (e) {} try { if (window.SLSync) window.SLSync.push(); } catch (e) { journal(e, 'envoi'); } }
+  function persist() { saveLocal(); try { haPush(); } catch (e) {} try { if (window.SLSync) { window.SLSync.push(); window.SLSync.presence(); } } catch (e) { journal(e, 'envoi'); } }
   function compute() {
     now = new Date(); today = SL.ymd(now); hm = SL.hm(now); D = SL.index(S);
     const fl = SL.flame(S, D, today), got = SL.badges(S, D, today, fl); for (const id in S.badges) got[id] = true; /* un badge gagné reste gagné */
@@ -541,22 +542,32 @@
   function syncCard() {
     const y = window.SLSync, st = y ? y.status() : null;
     if (!window.FB_CONFIG) return '';
-    let o = '<div class="card"><h2>Nos deux téléphones</h2>';
+    let o = '<div class="card"><h2>Nos appareils</h2>';
     if (!y) return o + '<div class="s sb mut">La synchronisation se charge à la première ouverture avec Internet. Reviens ici dans un instant.</div></div>';
     if (!st.user && S.sync.lie && S.sync.cle) return o + '<div class="card warm s sb" style="padding:10px 12px;border-radius:16px">Ce téléphone était relié et sa connexion a sauté. Il se reconnecte tout seul : il n\'y a rien à faire. Tes notes restent ici et partiront dès que c\'est rétabli.</div><button class="btn" data-a="syncPair">Ou relier à la main avec un code</button></div>';
     if (!st.user) return o + '<div class="s sb mut">Relie ce téléphone pour que tout ce que vous notez apparaisse chez l\'autre. Sur un téléphone, le code est le plus simple.</div><button class="btn pri big" data-a="syncPair">Relier ce téléphone avec un code</button><button class="btn" data-a="syncIn">Ou se connecter avec Google (ordinateur)</button>' + (st.err ? '<div class="s b">Connexion impossible (' + esc(st.err) + ').</div>' : '') + '</div>';
     const etat = st.etat === 'ok' ? 'Relié et synchronisé' : (S.sync.code && S.sync.auto) ? 'Reconnexion automatique en cours' : (st.etat !== 'ok' && S.sync.code) ? 'En attente de validation' : st.etat === 'refuse' ? 'Cet appareil n\'est pas encore autorisé' : st.etat === 'erreur' ? 'Problème de synchronisation (' + esc(st.err || '') + ')' : 'Connexion en cours…';
     o += '<div class="row"><div class="grow"><div class="b" id="syncEtat">' + etat + '</div><div class="s sb mut">' + (st.user.email ? esc(st.user.email) : 'Relié par code') + '</div></div><button class="btn ghost s" data-a="syncOut">Se déconnecter</button></div>';
-    if (st.etat !== 'ok' && S.sync.code) o += '<div class="card warm" style="align-items:center;text-align:center"><div class="t">Ton code de liaison</div><div class="big" style="letter-spacing:6px">' + esc(S.sync.code) + '</div><div class="s sb">Sur un appareil déjà relié : Réglages → « Nos deux téléphones » → « Relier un autre appareil », tape ce code. Cet écran se met à jour tout seul.</div><button class="btn inv" data-a="syncRetry">J\'ai tapé le code</button></div>';
+    if (st.etat !== 'ok' && S.sync.code) o += '<div class="card warm" style="align-items:center;text-align:center"><div class="t">Ton code de liaison</div><div class="big" style="letter-spacing:6px">' + esc(S.sync.code) + '</div><div class="s sb">Sur un appareil déjà relié : Réglages → « Nos appareils », tape ce code. Cet écran se met à jour tout seul.</div><button class="btn inv" data-a="syncRetry">J\'ai tapé le code</button></div>';
     else if (st.etat === 'refuse') o += st.user.email ? '<div class="card warm s sb" style="padding:10px 12px;border-radius:16px">Cette adresse Google n\'est pas autorisée. Le plus simple : relier ce téléphone avec un code.</div><button class="btn pri" data-a="syncPair">Relier avec un code</button>'
       : '<div class="card warm s sb" style="padding:10px 12px;border-radius:16px">La base ne répond pas à ce téléphone pour l\'instant. Rien n\'est perdu : tes notes restent ici et repartiront toutes seules. Un nouvel essai se fait automatiquement.</div><div class="g2"><button class="btn pri" data-a="syncRetry">Réessayer maintenant</button><button class="btn" data-a="syncPair">Relier de nouveau</button></div>';
     else if (st.etat === 'erreur') o += '<div class="card warm s sb" style="padding:10px 12px;border-radius:16px">Rien n\'est perdu : tes notes restent sur ce téléphone et repartiront toutes seules. Un nouvel essai se fait automatiquement.</div><button class="btn pri" data-a="syncRetry">Réessayer maintenant</button>';
     if (st.attente) o += '<div class="card warm s sb" style="padding:10px 12px;border-radius:16px">' + st.attente + (st.attente > 1 ? ' notes ne sont pas encore parties' : ' note n\'est pas encore partie') + ' vers l\'autre téléphone. Elles partent dès qu\'il y a du réseau, appli ouverte.</div>';
     if (st.etat === 'ok') o += '<div class="card ok s sb" style="padding:10px 12px;border-radius:16px">Ce téléphone est bien relié : il n\'y a rien d\'autre à faire ici.' + (st.quand ? ' Dernier échange à ' + SL.fmtH(SL.hm(new Date(st.quand))) + '.' : '') + '</div><button class="btn ghost s" data-a="syncFull">Il manque quelque chose ? Tout revérifier</button><label class="f">Pour ajouter un autre téléphone (facultatif) : tape ici le code affiché sur son écran<input id="s_code" type="text" autocapitalize="characters" autocomplete="off" maxlength="6" placeholder="6 caractères" style="letter-spacing:4px;font-weight:800;text-transform:uppercase"></label><button class="btn" data-a="syncApprove">Valider le code de l\'autre téléphone</button>';
+    if (st.etat === 'ok') {
+      const L = sel.appareils;
+      o += '<div class="b" style="margin-top:6px">Appareils reliés</div>';
+      if (!L) { o += '<div class="s sb mut">Chargement…</div>'; setTimeout(chargeAppareils, 0); }
+      else o += L.map(a => { if (a.moi) { a.profil = S.profil; a.type = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'Téléphone' : 'Ordinateur'; a.connu = true; } const nom = a.connu ? esc(a.type || 'Appareil') + ' de ' + esc(a.profil === 'papa' ? (S.set.papa || 'Papa') : (S.set.prenom || 'Maman')) : 'Ancien accès, sans nom';
+        const vu = a.moi ? (a.type === 'Ordinateur' ? 'cet ordinateur' : 'ce téléphone') : a.vu ? 'vu ' + quandVu(a.vu) : 'jamais vu depuis la mise à jour';
+        return '<div class="row" style="gap:10px;padding:6px 0;border-top:1px solid var(--line,rgba(0,0,0,.08))"><div class="grow"><div class="sb">' + nom + '</div><div class="xs sb mut">' + vu + (a.v ? ' · version ' + esc(a.v) : '') + '</div></div>' + (a.moi || a.proprio ? '' : '<button class="btn ghost s" data-a="appRetirer" data-uid="' + esc(a.uid) + '">Retirer</button>') + '</div>'; }).join('');
+    }
     o += '<label class="f">Ce téléphone est celui de<select id="s_profil" data-chg="profil"><option value="maman"' + (S.profil === 'maman' ? ' selected' : '') + '>' + esc(S.set.prenom || 'Maman') + ' (tirages, eau, récompenses)</option><option value="papa"' + (S.profil === 'papa' ? ' selected' : '') + '>' + esc(S.set.papa || 'Papa') + ' (biberons, mesures)</option></select></label>';
     if (st.etat === 'ok' && st.user.email) o += '<label class="f">Ou autoriser une adresse Gmail (connexion Google sur ordinateur)<input id="s_allow" type="email" placeholder="prenom.nom@gmail.com"></label><button class="btn" data-a="syncAllow">Autoriser cette adresse</button>';
     return o + '</div>';
   }
+  function quandVu(t) { const m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'à l\'instant' : m < 60 ? 'il y a ' + m + ' min' : m < 1440 ? 'il y a ' + Math.round(m / 60) + ' h' : 'il y a ' + Math.round(m / 1440) + ' j'; }
+  async function chargeAppareils() { if (sel.appChargement) return; sel.appChargement = true; try { sel.appareils = await window.SLSync.appareils(); } catch (e) { sel.appareils = []; } sel.appChargement = false; if (view === 'reglages' && !sheetKind) render(); }
   const VIEWS = { accueil: vAccueil, tirages: vTirages, eau: vEau, leo: vLeo, trophees: vTrophees, bible: vBible, fiche: vFiche, idees: vIdees, reglages: vReglages };
   const TABS_ALL = [['accueil', 'maison', 'Accueil'], ['tirages', 'biberon', 'Tirages'], ['eau', 'goutte', 'Eau'], ['leo', 'bebe', ''], ['trophees', 'medaille', 'Trophées']];
   function render() {
@@ -690,13 +701,16 @@
 
   /* ---------- Actions ---------- */
   const A = {
-    go: d => go(d.v), back: () => go(go.prev && go.prev !== 'fiche' ? go.prev : 'bible'), fiche: d => { closeSheet(); go('fiche', d.id); }, close: () => { closeSheet(); compute(); render(); },
+    go: d => { if (d.v === 'reglages') sel.appareils = null; go(d.v); }, back: () => go(go.prev && go.prev !== 'fiche' ? go.prev : 'bible'), fiche: d => { closeSheet(); go('fiche', d.id); }, close: () => { closeSheet(); compute(); render(); },
     syncNon: () => { S.seen.syncNon = 1; saveLocal(); render(); },
     prodJour: d => { const i = +d.i; sel.prod = sel.prod === i ? null : i; render(); },
     factNext: () => { sel.fact = (sel.fact || 0) + 1; if (S.profil !== 'papa' && view === 'accueil') { const n = SL.insights(S, D, today, hm).length; sel.msg = (n + sel.fact) % (n + BIENFAITS.length); } render(); },
     syncIn: async () => { try { await window.SLSync.signIn(); } catch (e) { toast(e && e.code === 'auth/popup-blocked' ? 'La fenêtre Google a été bloquée : autorise les fenêtres pour cette page.' : 'Connexion annulée ou impossible.'); } },
     syncPair: async () => { try { await window.SLSync.pair(); render(); } catch (e) { toast('Liaison impossible pour l\'instant (' + ((e && e.code) || 'réseau') + ').'); } },
     syncRetry: () => { window.SLSync.retry(); toast('Vérification…'); },
+    appRetirer: d => { const a = (sel.appareils || []).find(x => x.uid === d.uid); const nom = a && a.connu ? (a.type || 'Appareil') + ' de ' + (a.profil === 'papa' ? (S.set.papa || 'Papa') : (S.set.prenom || 'Maman')) : 'cet ancien accès';
+      sheet(head('Retirer ' + esc(nom) + ' ?') + '<div class="s sb">Cet appareil ne recevra plus rien et ne pourra plus envoyer de notes. Ce qu\'il a déjà envoyé reste dans la base. Pour le relier de nouveau plus tard, il faudra un code.</div>' + (a && a.vu && Date.now() - a.vu < 3 * 864e5 ? '<div class="card warm s sb" style="padding:10px 12px;border-radius:16px">Attention : il a été utilisé ' + quandVu(a.vu) + '. Vérifie que ce n\'est pas un téléphone encore utilisé.</div>' : '') + '<button class="btn pri big" data-a="appRetirerOk" data-uid="' + esc(d.uid) + '">Oui, retirer</button>', 'retirer'); },
+    appRetirerOk: async d => { try { await window.SLSync.retirer(d.uid); sel.appareils = null; closeSheet(); toast('Appareil retiré'); render(); } catch (e) { toast('Impossible pour l\'instant (' + ((e && e.code) || 'réseau') + ').'); } },
     syncAccept: async d => { try { await window.SLSync.approve(d.code); toast('Téléphone relié. Il se met à jour dans quelques secondes.'); } catch (e) { toast('Impossible pour l\'instant (' + ((e && e.code) || 'réseau') + ').'); } },
     syncRefuse: async d => { try { await window.SLSync.refuse(d.code); toast('Demande refusée'); } catch (e) {} },
     syncFull: () => { window.SLSync.full(); toast('Je relis toute la base et je renvoie ce qui manque…'); },

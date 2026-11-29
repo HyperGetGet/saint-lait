@@ -1,7 +1,7 @@
 /* Le Saint Lait — synchronisation entre téléphones (Firebase). Chargé seulement si config.js est présent. */
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.4.0/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInAnonymously, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/12.4.0/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, query, where, writeBatch, setDoc, getDoc, deleteDoc, serverTimestamp, arrayUnion } from 'https://www.gstatic.com/firebasejs/12.4.0/firebase-firestore.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, query, where, writeBatch, setDoc, getDoc, getDocs, deleteDoc, serverTimestamp, arrayUnion, arrayRemove } from 'https://www.gstatic.com/firebasejs/12.4.0/firebase-firestore.js';
 
 const SL = window.SL, st = { user: null, etat: 'off', err: null, quand: 0 };
 let H = null, db = null, auth = null, unsub = [], busy = false, again = false;
@@ -15,13 +15,23 @@ const auPlus = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))])
 function cleDe(S) { if (!S.sync.cle) { const a = new Uint8Array(16); crypto.getRandomValues(a); S.sync.cle = Array.from(a, b => b.toString(16).padStart(2, '0')).join(''); H.save(); } return S.sync.cle; }
 function nouveauCode() { const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 6; i++) c += abc[Math.floor(Math.random() * abc.length)]; return c; }
 /* Ce téléphone est relié et la base répond : il y dépose sa clé (une fois par identité). */
+/* Chaque appareil relié se présente dans la liste « appareils » : nom, profil, version, dernière visite (au plus toutes les 10 minutes). */
+let vuEnvoye = 0, vuSig = '';
+function presence() {
+  const S = H.getS(), u = auth && auth.currentUser; if (!u) return;
+  const type = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'Téléphone' : 'Ordinateur', sig = u.uid + type + S.profil + (window.SL_VERSION || '');
+  if (sig === vuSig && Date.now() - vuEnvoye < 10 * 60000) return; vuEnvoye = Date.now(); vuSig = sig; /* tout de suite si le profil ou la version change */
+  setDoc(doc(db, 'appareils', u.uid), { type, profil: S.profil || 'maman', email: u.email || '', v: window.SL_VERSION || '', vu: serverTimestamp() }, { merge: true }).catch(() => {});
+}
 function inscrit() {
+  presence();
   const S = H.getS(), u = auth.currentUser; if (!u) return; const k = cleDe(S);
   if (!S.sync.lie) { S.sync.lie = true; H.save(); }
+  /* La clé de cet appareil, rangée à son nom : sert à le reconnaître s'il perd sa connexion, et à lui retirer l'accès proprement. Réessayée jusqu'à réussite. */
+  if (S.sync.cleDoc !== u.uid && !inscrit.cleEnCours) { inscrit.cleEnCours = true; setDoc(doc(db, 'cles', u.uid), { k }).then(() => { H.getS().sync.cleDoc = u.uid; H.save(); }).catch(() => {}).then(() => { inscrit.cleEnCours = false; }); }
   if (S.sync.cleOk === u.uid || inscrit.enCours === u.uid) return;
   inscrit.enCours = u.uid; /* une seule tentative à la fois */
   setDoc(doc(db, 'acces', 'liste'), { cles: arrayUnion(k), uids: arrayUnion(u.uid) }, { merge: true }).then(() => { H.getS().sync.cleOk = u.uid; H.save(); }).catch(() => {}).then(() => { inscrit.enCours = null; });
-  setDoc(doc(db, 'cles', u.uid), { k }).catch(() => {});
 }
 /* La connexion a sauté sur un téléphone qui était relié : il se reconnecte tout seul et redemande l'accès avec sa clé. */
 async function repare() {
@@ -119,6 +129,7 @@ function push() {
   } finally { busy = false; if (again) { again = false; push(); } }
 }
 const api = {
+  presence: () => { try { presence(); } catch (e) {} },
   status: () => { const S = H && H.getS(); st.attente = S ? SL.syncAttente(S) : 0; st.depuis = S && S.sync.qt || 0; return st; }, push,
   /* Relit toute la base et renvoie ce qui y manque. */
   full() { force = true; relance(); },
@@ -145,6 +156,23 @@ const api = {
     await setDoc(doc(db, 'acces', 'liste'), ajout, { merge: true }); await deleteDoc(ref);
   },
   async refuse(code) { await deleteDoc(doc(db, 'demandes', String(code))); },
+  /* Liste des appareils autorisés : ceux qui se sont présentés, plus les anciens accès sans présentation. */
+  async appareils() {
+    const l = (await getDoc(doc(db, 'acces', 'liste'))).data() || {}, uids = l.uids || [], moi = auth.currentUser && auth.currentUser.uid, out = [];
+    const ap = {}; (await getDocs(collection(db, 'appareils'))).forEach(d => { ap[d.id] = d.data(); });
+    const vu = x => !x || !x.vu ? 0 : x.vu.toMillis ? x.vu.toMillis() : typeof x.vu === 'number' ? x.vu : 0;
+    for (const id of uids) out.push(Object.assign({ uid: id, moi: id === moi, connu: !!ap[id] }, ap[id] || {}, { vu: vu(ap[id]) }));
+    for (const id in ap) if (!uids.includes(id) && ap[id].email && id === moi) out.push(Object.assign({ uid: id, moi: true, connu: true, proprio: true }, ap[id], { vu: vu(ap[id]) }));
+    return out.sort((a, b) => (b.moi - a.moi) || (b.vu - a.vu));
+  },
+  /* Retirer un appareil : il perd l'accès et sa clé ne permet plus de se reconnecter tout seul. */
+  async retirer(uid) {
+    if (auth.currentUser && uid === auth.currentUser.uid) throw new Error('moi');
+    let k = null; try { const c = await getDoc(doc(db, 'cles', uid)); k = c.exists() ? c.data().k : null; } catch (e) {}
+    const maj = { uids: arrayRemove(uid) }; if (k) maj.cles = arrayRemove(k);
+    await setDoc(doc(db, 'acces', 'liste'), maj, { merge: true });
+    try { await deleteDoc(doc(db, 'appareils', uid)); } catch (e) {}
+  },
   async allow(email) { await setDoc(doc(db, 'acces', 'liste'), { emails: arrayUnion(String(email).trim().toLowerCase()) }, { merge: true }); }
 };
 export function start(hooks) {
