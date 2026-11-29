@@ -24,10 +24,10 @@
   ];
 
   SL.defaults = today => ({
-    v: 1, start: today, etape: 1, pumps: [], feeds: [], water: [], growth: [], bottles: [], alcool: [], daySplit: {},
+    v: 1, start: today, etape: 1, pumps: [], feeds: [], water: [], growth: [], bottles: [], alcool: [], eveil: [], daySplit: {},
     checks: {}, badges: {}, ideas: [], pieces: null, chrono: null, seen: {}, profil: 'maman', sync: { last: 0, h: {}, init: false, mh: null },
     set: {
-      prenom: '', papa: '', laits: [], transition: null, bebe: 'Bébé', naissance: today, poids: 70, reduction: false, marge: 15, gourde: 750, verre: 250, gorgee: 20,
+      prenom: '', papa: '', laits: [], transition: null, bebe: 'Bébé', naissance: today, coucher: '20:30', lever: '07:00', rappelDodo: true, poids: 70, reduction: false, marge: 15, gourde: 750, verre: 250, gorgee: 20,
       creneaux: ['10:00', '13:30', '17:00', '21:00'], tiragesReq: 4, eauPct: 90, theme: 'soleil', lat: 48.95, lon: 3.13,
       dureeCible: 20, premierAvant: '09:00', ha: { on: false, url: '', token: '' }
     }
@@ -273,7 +273,7 @@
     const add = (id, ton, prio, titre, texte, fiche) => out.push({ id, ton, prio, titre, texte, fiche });
     const w1 = SL.avgDays(D, SL.addDays(today, -7), y), w2 = SL.avgDays(D, SL.addDays(today, -14), SL.addDays(today, -8));
     const m60 = SL.avgDays(D, SL.addDays(today, -60), y), d30 = SL.avgDays(D, SL.addDays(today, -30), y);
-    const tot = S.pumps.reduce((a, p) => a + (p.ml || 0), 0);
+    const tot = S.pumps.reduce((a, p) => a + (p.nd ? 0 : (p.ml || 0)), 0); /* le lait tiré pendant une pause alcool n'est pas donné */
     // Par nombre de tirages (60 jours)
     const byN = {}; m60.liste.forEach(x => (byN[x.n] = byN[x.n] || []).push(x.ml));
     const req = S.set.tiragesReq; let gain = null;
@@ -285,7 +285,7 @@
     const yx = SL.day(D, y), ecart = r(SL.sd(d30.liste.map(x => x.ml)));
     if (yx.n && d30.jours >= 10 && yx.ml < d30.ml * 0.8)
       add('bas', 'rassure', 95, 'Hier était un jour sans, et c\'est normal',
-        'Hier : ' + r(yx.ml) + ' ml, ta moyenne est à ' + r(d30.ml) + ' ml. Chez toi, une journée varie d\'environ ' + ecart + ' ml en plus ou en moins : c\'est une vague, pas une baisse.' + (yx.n < req ? ' Tu avais fait ' + yx.n + ' tirage' + (yx.n > 1 ? 's' : '') + ' au lieu de ' + req + ' : la différence vient surtout de là.' : '') + (S.set.reduction ? ' Et après une réduction mammaire, chaque biberon de ton lait est une victoire.' : ''), S.set.reduction ? 'reduction' : 'variations');
+        'Hier : ' + r(yx.ml) + ' ml, ta moyenne est à ' + r(d30.ml) + ' ml. Chez toi, une journée varie d\'environ ' + ecart + ' ml en plus ou en moins : c\'est une vague, pas une baisse.' + (yx.n < SL.req(S, yx) ? ' Tu avais fait ' + yx.n + ' tirage' + (yx.n > 1 ? 's' : '') + ' au lieu de ' + SL.req(S, yx) + ' : la différence vient surtout de là.' : '') + (S.set.reduction ? ' Et après une réduction mammaire, chaque biberon de ton lait est une victoire.' : ''), S.set.reduction ? 'reduction' : 'variations');
     // 2. Tendance sur 7 jours
     if (w1.jours >= 5 && w2.jours >= 5) {
       const ch = (w1.ml - w2.ml) / w2.ml;
@@ -399,8 +399,8 @@
   };
 
   /* ---------- Synchronisation entre téléphones (calculs purs, testables sans réseau) ---------- */
-  SL.KINDS = { p: 'pumps', f: 'feeds', w: 'water', g: 'growth', b: 'bottles', i: 'ideas', a: 'alcool' };
-  SL.SHARED = ['prenom', 'papa', 'laits', 'transition', 'bebe', 'naissance', 'poids', 'reduction', 'marge', 'gourde', 'verre', 'gorgee', 'creneaux', 'tiragesReq', 'eauPct', 'dureeCible', 'premierAvant'];
+  SL.KINDS = { p: 'pumps', f: 'feeds', w: 'water', g: 'growth', b: 'bottles', i: 'ideas', a: 'alcool', e: 'eveil' };
+  SL.SHARED = ['prenom', 'papa', 'laits', 'transition', 'bebe', 'naissance', 'poids', 'reduction', 'marge', 'gourde', 'verre', 'gorgee', 'creneaux', 'tiragesReq', 'eauPct', 'dureeCible', 'premierAvant', 'coucher', 'lever', 'rappelDodo'];
   SL.hash = o => { const s = typeof o === 'string' ? o : JSON.stringify(o, Object.keys(o).sort()); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
   const clean = r => { const o = JSON.parse(JSON.stringify(r)); delete o.id; return o; };
   /* Ce qui a changé sur ce téléphone depuis le dernier envoi. */
@@ -497,7 +497,7 @@
   /* Prépare le suivi sur un téléphone qui ne l'avait pas : ses valeurs actuelles servent de point de départ, sans date (elles ne gagnent contre rien). */
   SL.metaInit = S => { if (!S.sync.mb) { S.sync.mb = SL.metaFields(S); S.sync.mt = {}; S.sync.mp = {}; } if (!S.sync.mt) S.sync.mt = {}; if (!S.sync.mp) S.sync.mp = {}; };
   /* Repère ce qui a changé ici depuis la dernière synchronisation et le date. Renvoie la liste des réglages à envoyer. */
-  SL.metaStamp = (S, now) => { SL.metaInit(S); const cur = SL.metaFields(S); for (const k in cur) if (cur[k] !== S.sync.mb[k]) { S.sync.mt[k] = now; S.sync.mb[k] = cur[k]; S.sync.mp[k] = 1; } return Object.keys(S.sync.mp); };
+  SL.metaStamp = (S, now) => { SL.metaInit(S); const cur = SL.metaFields(S); for (const k in cur) if (!(k in S.sync.mb)) { /* réglage apparu avec une mise à jour : valeur par défaut, jamais prioritaire sur la base */ S.sync.mb[k] = cur[k]; S.sync.mt[k] = 0; } else if (cur[k] !== S.sync.mb[k]) { S.sync.mt[k] = now; S.sync.mb[k] = cur[k]; S.sync.mp[k] = 1; } return Object.keys(S.sync.mp); };
   /* Applique ce qui vient de la base quand c'est plus récent que ce qu'on a ici. Renvoie le nombre de réglages mis à jour. */
   SL.metaMerge = (S, m, now) => {
     SL.metaStamp(S, now); let n = 0;

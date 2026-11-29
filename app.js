@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.9.1', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.10.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let rev = 0; /* numéro de la dernière écriture connue sur le disque */
   let S, D, now, today, hm, C = {}, view = 'accueil', arg = null, PH = {}, timer = null, sel = {}, sheetKind = null;
@@ -97,7 +97,7 @@
 
   /* ---------- Petits outils d'affichage ---------- */
   const ICONS = {
-    maison: '<path d="M4 11l8-7 8 7v9H4z"/>', verre: '<path d="M7 3h10l-1 6a4 4 0 0 1-8 0z"/><path d="M12 13v7M8 21h8"/>', biberon: '<path d="M10 2h4v3l2 1.5V8H8V6.5L10 5z"/><path d="M8 8h8l1 3v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9z"/><path d="M7 14h4M7 17.5h3"/>',
+    maison: '<path d="M4 11l8-7 8 7v9H4z"/>', bulle: '<path d="M4 5h16v11H9l-5 4z"/>', oeil: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', bras: '<circle cx="12" cy="5" r="2.5"/><path d="M12 8v6M7 10l5 2 5-2M9 21l3-7 3 7"/>', hochet: '<circle cx="9" cy="9" r="5"/><path d="M13 13l7 7"/>', verre: '<path d="M7 3h10l-1 6a4 4 0 0 1-8 0z"/><path d="M12 13v7M8 21h8"/>', biberon: '<path d="M10 2h4v3l2 1.5V8H8V6.5L10 5z"/><path d="M8 8h8l1 3v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9z"/><path d="M7 14h4M7 17.5h3"/>',
     goutte: '<path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/>', bebe: '<circle cx="12" cy="13" r="8"/><path d="M9 13h.01M15 13h.01M10 16c1 1 3 1 4 0M11 5c.5-2 3-1.5 2.5 0"/>',
     medaille: '<circle cx="12" cy="9" r="5"/><path d="M9 13l-2 8 5-3 5 3-2-8"/>', livre: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M9 8h6"/>',
     ampoule: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>', reglage: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
@@ -176,6 +176,8 @@
     if (ys && !ys.user && S.sync.lie && S.sync.cle) o += '<div class="card warm s sb" id="lienAlerte" style="padding:10px 14px">Ce téléphone n\'est plus relié à la base. Il se reconnecte tout seul. Tes notes restent ici et partiront dès que c\'est rétabli.</div>';
     else if (ys && ys.user && S.sync.code && S.sync.auto && ys.etat !== 'ok') o += '<div class="card warm s sb" id="lienAlerte" style="padding:10px 14px">Reconnexion à la base en cours. Elle se termine toute seule dès que l\'autre téléphone (ou l\'ordinateur) ouvre l\'appli. Tes notes restent ici en attendant.</div>';
     if (ys && ys.demandes && ys.demandes.length) ys.demandes.forEach(d => { o += '<div class="card" id="lienDemande"><div class="b">Un téléphone demande à être relié</div><div class="s sb mut">Profil annoncé : ' + esc(d.de === 'papa' ? (S.set.papa || 'Papa') : (S.set.prenom || 'Maman')) + ' · code ' + esc(d.code) + '. N\'accepte que si c\'est bien l\'un des vôtres.</div><div class="g2"><button class="btn pri" data-a="syncAccept" data-code="' + esc(d.code) + '">Accepter</button><button class="btn" data-a="syncRefuse" data-code="' + esc(d.code) + '">Refuser</button></div></div>'; });
+    const evMo = window.SLE ? SLE.moment(hm, S.set) : '', evHaut = evMo === 'soir' || evMo === 'nuit';
+    if (evHaut) o += eveilCard();
     o += alcCard(papa);
     o += msgCard(photo, ins);
     if (!papa && hm >= '17:00' && !fl.ok && fl.base > 0) {
@@ -193,6 +195,7 @@
     o += '<div class="card"><div><div class="s sb mut">' + (papa ? 'Lait tiré par ' + esc(who) + ' aujourd\'hui' : 'Lait tiré aujourd\'hui') + '</div><div class="big">' + r(x.ml) + ' ml</div><div class="s sb mut">' + x.n + ' tirage' + (x.n > 1 ? 's' : '') + ' sur ' + S.set.tiragesReq + (x.exc ? ' · ' + x.exc + ' en pause' : '') + yTxt + '</div></div><div class="g4">' +
       slots.map(s => s.n ? '<div class="slot"><div class="xs sb mut">' + SL.fmtH(s.c) + '</div><div class="v">' + r(s.ml) + '</div></div>' : '<div class="slot todo"><div class="xs sb mut">' + SL.fmtH(s.c) + '</div><div class="xs b mut">' + (x.excS && x.excS[S.set.creneaux.indexOf(s.c)] ? 'en pause' : s.c < hm ? 'à faire' : 'à venir') + '</div></div>').join('') + '</div>' + suite + '</div>';
     o += bibQuick();
+    if (!evHaut) o += eveilCard();
     o += transCard();
     const wp = Math.min(100, r(x.water / C.goal * 100)), exp = SL.waterExpected(S, hm), retard = x.water < exp - C.goal / 8 && hm >= '08:30';
     if (!papa) o += '<div class="card"><div class="row"><div class="grow"><div class="s sb mut">Eau bue</div><div class="mid">' + SL.fmtL(x.water) + ' <span class="s sb mut">sur ' + SL.fmtL(C.goal) + '</span></div></div><button class="btn" data-a="go" data-v="eau">Détail</button></div><div class="bar eau"><i style="width:' + wp + '%"></i></div>' +
@@ -203,6 +206,44 @@
     o += prodCard(papa);
     return o;
   }
+  /* ----- Éveil de bébé : une idée selon son âge et l'heure ; le soir, la routine du coucher. ----- */
+  function evTxt(t) { return esc(t).replace(/\{b\}/g, esc(S.set.bebe)); }
+  function qui(by) { return by === 'papa' ? esc(S.set.papa || 'Papa') : esc(S.set.prenom || 'Maman'); }
+  function eveilCard() {
+    if (!window.SLE) return ''; const B = esc(S.set.bebe), m = SLE.age(S.set.naissance, today), mo = SLE.moment(hm, S.set);
+    const jour = (S.eveil || []).filter(e => e.d === today), an = SLE.anniv(S.set.naissance, today);
+    let o = '';
+    if (an && !(S.seen.anniv === today)) { const rp = SLE.reperes(an); o += '<div class="card warm" id="evAnniv"><div class="row"><div class="grow"><div class="s sb mut">Joyeux mois-anniversaire</div><h2>' + B + ' a ' + an + ' mois aujourd\'hui</h2></div>' + ic('coeur', 26) + '</div>' + (rp ? '<div class="s sb">' + (rp.mois === an ? 'À ' + an + ' mois, la plupart des bébés :' : 'D\'ici ses ' + rp.mois + ' mois, la plupart des bébés :') + '</div><div class="s">' + rp.liste.map(x => '• ' + esc(x)).join('<br>') + '</div><div class="xs sb mut">Chaque bébé avance à son rythme. Ce sont des repères à regarder avec votre médecin, pas un examen.</div>' : '') + '<div class="g2"><button class="btn" data-a="fiche" data-id="eveil">Idées pour cet âge</button><button class="btn ghost" data-a="evAnnivOk">Merci !</button></div></div>'; }
+    const nuitDepuis = (SL.min(hm) - SL.min(S.set.coucher || '20:30') + 1440) % 1440;
+    if (mo === 'soir' || (mo === 'nuit' && nuitDepuis < 45)) {
+      const r = SLE.routine(S.set, hm), fait = jour.some(e => e.act === 'routine');
+      return o + '<div class="card" id="evCard"><div class="row"><div class="grow"><div class="s sb mut">Préparer le dodo de ' + B + '</div><h2>' + (fait ? 'Routine faite, bonne nuit' : r.reste > 0 ? 'Au lit vers ' + SL.fmtH(r.coucher) + ', dans ' + dureeTxt(r.reste) : 'C\'est l\'heure du dodo') + '</h2></div>' + ic('lune', 26) + '</div>' +
+        (fait ? '' : '<div class="col" style="gap:6px">' + r.etapes.map(e => '<div class="row s" style="gap:10px;align-items:flex-start' + (e.etat === 'passe' ? ';opacity:.5' : '') + '"><span class="xs b mut" style="min-width:44px;padding-top:2px">' + SL.fmtH(e.h) + '</span><span class="grow"><span class="' + (e.etat === 'maintenant' ? 'b' : 'sb') + '">' + esc(e.t) + (e.etat === 'maintenant' ? ' · maintenant' : '') + '</span>' + (e.etat === 'maintenant' ? '<br><span class="xs sb">' + esc(e.x) + '</span>' : '') + '</span></div>').join('') + '</div>') +
+        '<div class="g2">' + (fait ? '<button class="btn ghost" data-a="evDefait" data-act="routine">Annuler</button>' : '<button class="btn pri" data-a="evFait" data-act="routine">Routine faite</button>') + '<button class="btn" data-a="fiche" data-id="dodo">Pourquoi ces étapes</button></div></div>';
+    }
+    if (mo === 'nuit') return o + '<div class="card" id="evCard"><div class="row"><div class="grow"><div class="s sb mut">La nuit de ' + B + '</div><div class="s sb">' + esc(SLE.NUIT) + '</div></div>' + ic('lune', 26) + '</div></div>';
+    const a = SLE.choix(S, today, hm, sel.evSaut || 0); if (!a) return o;
+    const v = SLE.ventreJour(S, today), but = SLE.ventreBut(m), derniers = jour.filter(e => e.act !== 'routine').slice(-2).reverse();
+    return o + '<div class="card" id="evCard"><div class="row"><div class="grow"><div class="s sb mut">Avec ' + B + ', maintenant · ' + esc(a.c) + ' · ' + a.d + ' min</div><h2>' + evTxt(a.t) + '</h2></div>' + ic(SLE.CAT_ICONE[a.c] || 'coeur', 26) + '</div>' +
+      '<div class="s sb">' + evTxt(a.x) + '</div>' +
+      (but ? '<div class="xs b mut">Sur le ventre aujourd\'hui : ' + v + ' min' + (v >= but ? ', bravo' : ' · repère : environ ' + but + ' min en plusieurs fois') + '</div>' : '') +
+      (derniers.length ? '<div class="xs sb mut">' + derniers.map(e => { const z = SLE.ACT.find(x => x.id === e.act); return SL.fmtH(e.t) + ' : ' + (z ? evTxt(z.t) : 'activité') + (e.min ? ' (' + e.min + ' min)' : '') + ', par ' + qui(e.by); }).join('<br>') + '</div>' : '') +
+      '<div class="g2"><button class="btn pri" data-a="evFait" data-act="' + a.id + '">C\'est fait</button><button class="btn" data-a="evAutre">Une autre idée</button></div></div>';
+  }
+  function evFaitForm(act) {
+    const a = SLE.ACT.find(x => x.id === act); if (!a) return;
+    sheet(head(evTxt(a.t)) + '<div class="s sb mut">Combien de temps à peu près ?</div><div class="g4">' + [3, 5, 10, 15].map(n => '<button class="chipb' + (n === a.d ? ' on' : '') + '" data-a="evMin" data-act="' + act + '" data-n="' + n + '">' + n + ' min</button>').join('') + '</div>', 'ev');
+  }
+  function evNote(act, n) { if (!S.eveil) S.eveil = []; S.eveil.push({ id: SL.uid(), d: today, t: hm, act, min: n || null, by: S.profil }); }
+  /* Rappel dans l'appli : au début de la préparation au coucher, une fois par soir et par téléphone. */
+  function dodoAsk() {
+    if (!window.SLE || !S.set.rappelDodo || sheetKind || S.chrono) return;
+    if (SLE.moment(hm, S.set) !== 'soir' || S.seen.dodoAsk === today || (S.eveil || []).some(e => e.d === today && e.act === 'routine')) return;
+    S.seen.dodoAsk = today; saveSet0();
+    const r = SLE.routine(S.set, hm);
+    sheet('<div class="card" style="align-items:center;text-align:center">' + ic('lune', 56) + '<h1>Bientôt le dodo</h1><div class="sb">' + esc(S.set.bebe) + ' se couche vers ' + SL.fmtH(r.coucher) + '. C\'est le moment de ralentir : jeux calmes, lumière douce, et pas d\'écran allumé dans la pièce.</div></div><button class="btn pri big" data-a="close">D\'accord</button><button class="btn ghost" data-a="fiche" data-id="dodo">Voir la routine</button>', 'dodo');
+  }
+  function saveSet0() { try { saveLocal(); } catch (e) {} }
   /* ----- Pause alcool : aucune morale, juste l'heure à partir de laquelle le lait est de nouveau bon à donner. ----- */
   function quandTxt(d, t) { return SL.fmtH(t) + (d === today ? '' : d === SL.addDays(today, 1) ? ' (demain)' : d === SL.addDays(today, -1) ? ' (hier)' : ' le ' + d.slice(8) + '/' + d.slice(5, 7)); }
   function alcTxt(n) { return n >= 4 ? '4 verres ou plus' : n + ' verre' + (n > 1 ? 's' : ''); }
@@ -484,7 +525,7 @@
   function vReglages() {
     const s = S.set, f = (l, id, v, t, x) => '<label class="f">' + l + '<input id="' + id + '" type="' + (t || 'text') + '" value="' + esc(v) + '" ' + (x || '') + '></label>';
     let o = '<div class="row"><button class="ib" data-a="go" data-v="accueil" aria-label="Retour">' + ic('retour') + '</button><h1 class="grow">Réglages</h1></div>';
-    o += '<div class="card"><h2>Nous</h2><div class="g2">' + f('Prénom de la maman', 's_prenom', s.prenom) + f('Prénom du papa', 's_papa', s.papa || '') + f('Prénom du bébé', 's_bebe', s.bebe) + f('Date de naissance', 's_naissance', s.naissance, 'date') + f('Ton poids (kg)', 's_poids', s.poids, 'number', 'inputmode="numeric"') + '</div><label class="row sb"><input type="checkbox" id="s_reduc" style="width:24px;min-height:24px"' + (s.reduction ? ' checked' : '') + '><span class="grow">J\'ai eu une réduction ou une chirurgie mammaire<br><span class="xs mut">Les conseils et les messages en tiennent compte.</span></span></label></div>';
+    o += '<div class="card"><h2>Nous</h2><div class="g2">' + f('Prénom de la maman', 's_prenom', s.prenom) + f('Prénom du papa', 's_papa', s.papa || '') + f('Prénom du bébé', 's_bebe', s.bebe) + f('Date de naissance', 's_naissance', s.naissance, 'date') + f('Ton poids (kg)', 's_poids', s.poids, 'number', 'inputmode="numeric"') + f('Coucher de ' + esc(s.bebe), 's_coucher', s.coucher || '20:30', 'time') + f('Lever de ' + esc(s.bebe), 's_lever', s.lever || '07:00', 'time') + '</div><label class="row sb"><input type="checkbox" id="s_rdodo" style="width:24px;min-height:24px"' + (s.rappelDodo !== false ? ' checked' : '') + '><span class="grow">Rappel de la routine du coucher<br><span class="xs mut">Un message 1 h 30 avant son coucher, quand l\'appli est ouverte.</span></span></label><label class="row sb"><input type="checkbox" id="s_reduc" style="width:24px;min-height:24px"' + (s.reduction ? ' checked' : '') + '><span class="grow">J\'ai eu une réduction ou une chirurgie mammaire<br><span class="xs mut">Les conseils et les messages en tiennent compte.</span></span></label></div>';
     o += '<div class="card"><h2>Eau</h2><div class="g3">' + f('Marge (%)', 's_marge', s.marge, 'number', 'inputmode="numeric" min="0" max="30"') + f('Verre (ml)', 's_verre', s.verre, 'number', 'inputmode="numeric"') + f('Gourde (ml)', 's_gourde', s.gourde, 'number', 'inputmode="numeric"') + '</div><div class="g2">' + f('Une gorgée (ml)', 's_gorgee', s.gorgee, 'number', 'inputmode="numeric"') + f('Ou : gorgées pour vider la gourde', 's_ggcal', '', 'number', 'inputmode="numeric" placeholder="pour calibrer"') + '</div><div class="s sb mut">Objectif actuel : ' + SL.fmtL(C.goal) + ' par jour (besoin ' + SL.fmtL(SL.waterBase(S)) + ' + marge).</div></div>';
     o += '<div class="card"><h2>Tirages</h2>' + f('Mes horaires de tirage (séparés par des virgules)', 's_creneaux', s.creneaux.join(', ')) + '<div class="g3">' + f('Tirages pour valider un jour', 's_req', s.tiragesReq, 'number', 'inputmode="numeric" min="1" max="10"') + f('Durée visée (min)', 's_duree', s.dureeCible, 'number', 'inputmode="numeric"') + f('Premier tirage avant', 's_premier', s.premierAvant, 'time') + '</div><button class="btn" data-a="go" data-v="tirages">Mes pièces du tire-lait (dates et compteurs)</button></div>';
     o += '<div class="card"><h2>Apparence</h2><label class="f">Thème<select id="s_theme">' + [['soleil', 'Automatique : Nuit bleue du coucher au lever du soleil'], ['horaires', 'Automatique : Nuit bleue de 20 h à 7 h'], ['douceur', 'Toujours Douceur'], ['nuit', 'Toujours Nuit bleue'], ['paysage', 'Paysage vivant : le ciel suit l\'heure et la météo']].map(a => '<option value="' + a[0] + '"' + (s.theme === a[0] ? ' selected' : '') + '>' + a[1] + '</option>').join('') + '</select></label>' +
@@ -676,6 +717,11 @@
     chronoStop: () => { pumpForm(null, Math.max(1, r(chronoSec() / 60))); }, chronoCancel: () => { S.chrono = null; persist(); closeSheet(); compute(); render(); },
     pumpForm: d => pumpForm(d.id),
     alcForm: d => alcForm(d.id),
+    evAutre: () => { sel.evSaut = (sel.evSaut || 0) + 1; render(); },
+    evFait: d => { const a = SLE.ACT.find(x => x.id === d.act); if (a && a.v) return evFaitForm(d.act); evNote(d.act, a ? null : null); sel.evSaut = 0; commit(d.act === 'routine' ? 'Bonne nuit ' + S.set.bebe + ' !' : 'Noté, bravo !'); },
+    evMin: d => { evNote(d.act, Number(d.n) || 5); sel.evSaut = 0; closeSheet(); commit('Noté : ' + d.n + ' min sur le ventre'); },
+    evDefait: d => { const l = (S.eveil || []).filter(e => e.d === today && e.act === d.act); if (!l.length) return; const x = l[l.length - 1]; S.eveil = S.eveil.filter(e => e.id !== x.id); commit('Annulé'); },
+    evAnnivOk: () => { S.seen.anniv = today; saveSet0(); render(); },
     alcN: d => { sel.alcN = Number(d.n) || 1; document.querySelectorAll('[data-a=alcN]').forEach(b => b.classList.toggle('on', Number(b.dataset.n) === sel.alcN)); alcRes(); },
     alcSave: () => { const id = val('a_id'), rec = { d: val('a_date') || today, t: val('a_t') || hm, n: sel.alcN || 1 }; if (!S.alcool) S.alcool = []; const anc = id ? S.alcool.find(z => z.id === id) : null; if (anc) Object.assign(anc, rec); else { rec.id = SL.uid(); S.alcool.push(rec); } closeSheet(); commit(); const f = SL.alcFin(rec); toast('Noté. Lait de nouveau bon à donner à partir de ' + quandTxt(SL.ymd(f), SL.hm(f)) + '.'); },
     alcDel: d => { S.alcool = (S.alcool || []).filter(z => z.id !== d.id); closeSheet(); commit(); toast('Pause supprimée'); },
@@ -734,7 +780,7 @@
       const s = S.set, cr = val('s_creneaux').split(/[,;]/).map(x => x.trim().replace('h', ':').replace(/^(\d):/, '0$1:').replace(/:$/, ':00')).filter(x => /^\d{2}:\d{2}$/.test(x)).sort();
       if (!cr.length) return toast('Indique au moins un horaire de tirage, par exemple 10:00.');
       s.prenom = val('s_prenom').trim() || s.prenom; s.papa = val('s_papa').trim() || s.papa || ''; s.bebe = val('s_bebe').trim() || s.bebe; s.naissance = val('s_naissance') || s.naissance; s.poids = num('s_poids') || s.poids; s.marge = Math.max(0, Math.min(30, num('s_marge') == null ? s.marge : num('s_marge')));
-      s.verre = num('s_verre') || s.verre; s.gourde = num('s_gourde') || s.gourde; s.gorgee = Math.max(5, Math.min(80, r(num('s_ggcal') ? s.gourde / num('s_ggcal') : (num('s_gorgee') || s.gorgee)))); s.creneaux = cr; s.tiragesReq = Math.max(1, r(num('s_req') || cr.length)); s.dureeCible = num('s_duree') || s.dureeCible; s.premierAvant = val('s_premier') || s.premierAvant; s.theme = val('s_theme'); s.reduction = $('#s_reduc').checked;
+      s.verre = num('s_verre') || s.verre; s.gourde = num('s_gourde') || s.gourde; s.gorgee = Math.max(5, Math.min(80, r(num('s_ggcal') ? s.gourde / num('s_ggcal') : (num('s_gorgee') || s.gorgee)))); s.creneaux = cr; s.tiragesReq = Math.max(1, r(num('s_req') || cr.length)); s.dureeCible = num('s_duree') || s.dureeCible; s.premierAvant = val('s_premier') || s.premierAvant; s.theme = val('s_theme'); s.reduction = $('#s_reduc').checked; s.coucher = val('s_coucher') || s.coucher || '20:30'; s.lever = val('s_lever') || s.lever || '07:00'; s.rappelDodo = !!($('#s_rdodo') && $('#s_rdodo').checked);
       s.ha = { url: val('s_haurl').trim(), token: val('s_hatoken').trim(), on: $('#s_haon').checked }; commit('Réglages enregistrés');
     },
     haTest: async () => { A.saveSet(); try { await ha('/api/'); toast('Liaison réussie avec Home Assistant'); } catch (e) { toast('Pas de réponse de Home Assistant (' + e.message + ').'); } }
@@ -756,10 +802,11 @@
     timer = setInterval(() => {
       if (S.chrono) { const b = $('#chronoBig'), m = $('#chronoMini'), a = $('#chronoArc'); if (b) b.textContent = chronoTxt(); if (m) m.textContent = chronoTxt(); if (a) a.setAttribute('stroke-dasharray', r(364 * Math.min(1, chronoSec() / 60 / S.set.dureeCible)) + ' 364'); }
       if (S.sync.code && window.SLSync && window.SLSync.status().etat === 'refuse' && Date.now() % 5000 < 1000) window.SLSync.retry();
-      const n = new Date(); if (SL.hm(n) !== hm && !sheetKind && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) { compute(); render(); eauAsk(); }
+      const n = new Date(); if (SL.hm(n) !== hm && !sheetKind && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) { compute(); render(); eauAsk(); dodoAsk(); }
     }, 1000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { adopte(); haPull(); if (!sheetKind) { compute(); render(); eauAsk(); } } });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { adopte(); haPull(); if (!sheetKind) { compute(); render(); eauAsk(); dodoAsk(); } } });
     haPull(); setTimeout(eauAsk, 1500);
+    if (S.chrono && S.profil !== 'papa') setTimeout(() => { try { if (!sheetKind) chronoSheet(); } catch (e) {} }, 300); /* un tirage chronométré en cours reprend tout de suite à l'écran */
     if (window.FB_CONFIG) import('./sync.js').then(m => m.start({
       getS: () => S, save: saveLocal, onPaired: () => { saveLocal(); toast('Téléphone relié !'); },
       onStatus: () => { if (sheetKind || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) return; if (view === 'reglages' || view === 'accueil') render(); },
@@ -774,7 +821,8 @@
       navigator.serviceWorker.addEventListener('controllerchange', () => { if (avait) { aRecharger = true; recharge(); } });
       setInterval(recharge, 2000);
       navigator.serviceWorker.register('sw.js').then(reg => {
-        const verif = () => { try { reg.update().catch(() => {}); } catch (e) {} };
+        const verif = () => { try { reg.update().catch(() => {}); } catch (e) {} try { const sw = navigator.serviceWorker.controller || reg.active; if (sw && navigator.onLine) sw.postMessage({ type: 'verifCache' }); } catch (e) {} };
+        verif();
         document.addEventListener('visibilitychange', () => { if (!document.hidden) verif(); });
         window.addEventListener('online', verif); setInterval(verif, 30 * 60000);
       }).catch(() => {});
