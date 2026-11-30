@@ -253,6 +253,42 @@
     for (let i = 6; i >= 0; i--) { const d = SL.addDays(today, -i), inf = S.bottles.filter(b => b.d === d && b.type !== 'maternel'), nv = inf.filter(b => b.marque === t.vers).length, an = inf.filter(b => b.marque === t.de).length; jours.push({ d, lab: L[SL.parse(d).getDay()], nv, an, autre: inf.length - nv - an, tot: inf.length, part: inf.length ? nv / inf.length : 0 }); }
     return { de: t.de, vers: t.vers, debut: t.debut, jour: Math.max(1, SL.diffDays(t.debut, today) + 1), jours, auj: jours[6] };
   };
+  /* ---------- Biberons : journal jour par jour et moments où bébé boit le plus ---------- */
+  SL.bibJour = (S, d, jusqua) => {
+    const l = S.bottles.filter(x => x.d === d && (!jusqua || x.t <= jusqua)).sort((a, b) => a.t < b.t ? -1 : 1), o = { d, liste: l, ml: 0, n: l.length, mat: 0, matN: 0, inf: 0, infN: 0, marques: {} };
+    for (const b of l) { const ml = b.ml || 0; o.ml += ml; if (b.type === 'maternel') { o.mat += ml; o.matN++; } else { o.inf += ml; o.infN++; const m = b.marque || 'Lait infantile'; o.marques[m] = o.marques[m] || { ml: 0, n: 0 }; o.marques[m].ml += ml; o.marques[m].n++; } }
+    o.tetees = (S.feeds || []).filter(f => f.d === d && !f.refus).length; return o;
+  };
+  /* Les jours récents, du plus récent au plus ancien, chacun comparé à la veille (aujourd'hui : comparé à hier à la même heure). */
+  SL.bibJournal = (S, today, hm, nb) => {
+    const out = [], premier = S.bottles.reduce((m, b) => !m || b.d < m ? b.d : m, null); if (!premier) return out;
+    for (let i = 0; i < 400 && out.length < nb; i++) {
+      const d = SL.addDays(today, -i); if (d < premier) break; const j = SL.bibJour(S, d); if (!j.n && d !== today) continue;
+      const veille = SL.addDays(d, -1), ref = d === today ? SL.bibJour(S, veille, hm) : SL.bibJour(S, veille);
+      j.ref = ref.n ? ref.ml : null; j.diff = ref.n ? j.ml - ref.ml : null; j.partiel = d === today; out.push(j);
+    }
+    return out;
+  };
+  SL.CRENEAUX_BIB = [['00:00', '06:00', 'La nuit'], ['06:00', '10:00', 'Le matin'], ['10:00', '14:00', 'Le midi'], ['14:00', '18:00', 'L\'après-midi'], ['18:00', '21:00', 'Le soir'], ['21:00', '24:00', 'Avant minuit']];
+  /* Sur les jours complets (hier et avant) : quantité moyenne par biberon et par jour, pour chaque moment de la journée. */
+  SL.bibMoments = (S, today, nbJours) => {
+    const jours = []; for (let i = 1; i <= nbJours; i++) { const d = SL.addDays(today, -i); if (S.bottles.some(b => b.d === d)) jours.push(d); }
+    const set = new Set(jours), l = S.bottles.filter(b => set.has(b.d)), nj = jours.length || 1;
+    const cr = SL.CRENEAUX_BIB.map(([a, z, nom]) => { const x = l.filter(b => b.t >= a && b.t < z), ml = x.reduce((s, b) => s + (b.ml || 0), 0); return { a, z, nom, n: x.length, ml, parBib: x.length ? Math.round(ml / x.length) : null, parJour: Math.round(ml / nj), bibJour: x.length / nj }; });
+    let best = null; cr.forEach(c => { if (c.parBib != null && c.n >= 2 && (!best || c.parBib > best.parBib)) best = c; });
+    const tot = l.reduce((s, b) => s + (b.ml || 0), 0), tri = l.slice().sort((a, b) => (a.d + a.t) < (b.d + b.t) ? -1 : 1);
+    let ecarts = []; for (let i = 1; i < tri.length; i++) { const m = (SL.parse(tri[i].d) - SL.parse(tri[i - 1].d)) / 60000 + SL.min(tri[i].t) - SL.min(tri[i - 1].t); if (m > 0 && m < 12 * 60) ecarts.push(m); }
+    return { jours: jours.length, creneaux: cr, best, parJour: jours.length ? Math.round(tot / jours.length) : null, parBib: l.length ? Math.round(tot / l.length) : null, bibParJour: jours.length ? l.length / jours.length : null, ecart: ecarts.length ? Math.round(ecarts.reduce((s, m) => s + m, 0) / ecarts.length) : null };
+  };
+  /* ---------- Humeur après les tirages ---------- */
+  SL.HUMEURS = [[1, '😣', 'Très dur'], [2, '😕', 'Pas facile'], [3, '😐', 'Bof'], [4, '🙂', 'Bien'], [5, '😄', 'Super']];
+  SL.RESSENTIS = ['Sereine', 'Fière', 'Fatiguée', 'Stressée', 'Découragée', 'Douleur', 'Pressée', 'Émue'];
+  SL.humeurBilan = (S, today, nbJours) => {
+    const debut = SL.addDays(today, -(nbJours - 1)), l = S.pumps.filter(p => p.hum && p.d >= debut && p.d <= today); if (!l.length) return null;
+    const res = {}; l.forEach(p => (p.res || []).forEach(x => { res[x] = (res[x] || 0) + 1; }));
+    const jours = new Set(l.map(p => p.d)), joursBas = new Set(l.filter(p => p.hum <= 2).map(p => p.d));
+    return { n: l.length, moy: l.reduce((s, p) => s + p.hum, 0) / l.length, ressentis: Object.entries(res).sort((a, b) => b[1] - a[1]), jours: jours.size, joursBas: joursBas.size };
+  };
   SL.bottlesDay = (S, d) => { const b = S.bottles.filter(x => x.d === d).sort((a, c) => a.t < c.t ? -1 : 1); return { liste: b, mat: b.filter(x => x.type === 'maternel').reduce((a, x) => a + x.ml, 0), inf: b.filter(x => x.type !== 'maternel').reduce((a, x) => a + x.ml, 0) }; };
 
   /* Statistiques depuis la naissance. Les tirages importés sans durée sont comptés avec sa durée habituelle. */

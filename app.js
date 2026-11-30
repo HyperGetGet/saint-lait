@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.11.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.12.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   window.SL_VERSION = VERSION;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let rev = 0; /* numéro de la dernière écriture connue sur le disque */
@@ -409,6 +409,7 @@
     const st = SL.stats(S, D, today);
     let o = '<div class="row"><h1 class="grow">Mes tirages</h1><button class="btn pri" data-a="pumpForm">' + ic('plus', 20) + 'Ajouter</button></div>';
     o += '<div class="g3"><div class="card"><div class="xs sb mut">Moyenne 7 jours</div><div class="mid">' + (w.jours ? r(w.ml) + ' ml' : '—') + '</div></div><div class="card"><div class="xs sb mut">Tirages par jour</div><div class="mid">' + (w.jours ? w.n.toFixed(1).replace('.', ',') : '—') + '</div></div><div class="card"><div class="xs sb mut">Meilleur créneau</div><div class="mid">' + (bi >= 0 ? SL.fmtH(S.set.creneaux[bi]) : '—') + '</div></div></div>';
+    o += humCard();
     o += '<div class="card"><h2>Les 30 derniers jours</h2>' + chartProd() + '<div class="xs sb mut">Barres : lait tiré chaque jour. Ligne : moyenne sur 7 jours. Touche une barre pour le détail.</div></div>';
     if (st.n) o += '<div class="card"><h2>Depuis la naissance de ' + esc(S.set.bebe) + '</h2><div class="g2">' +
       [[SL.fmtL(r(st.tot / 100) * 100), 'de lait tiré'], [nb(st.n), 'tirages'], [(st.estime ? 'environ ' : '') + r(st.minT / 60) + ' h', 'passées à tirer, soit ' + (st.minT / 1440).toFixed(1).replace('.', ',') + ' jours entiers'], [nb(st.biberons), 'biberons de 120 ml'],
@@ -419,11 +420,18 @@
     for (let i = 0; i < 400 && shown < n; i++) {
       const d = SL.addDays(today, -i), x = D[d]; if (!x || !x.n) continue; shown++;
       o += '<div class="li" style="border-top:0;padding-bottom:0"><div class="grow b">' + fmtDate(d) + '</div><div class="b">' + r(x.ml) + ' ml</div></div>' +
-        x.pumps.map(p => '<button class="li q" data-a="pumpForm" data-id="' + p.id + '"><span class="s sb mut" style="width:48px">' + p.t + '</span><span class="grow sb">' + r(p.ml || 0) + ' ml' + (p.g != null && p.dr != null ? ' <span class="xs mut">(G ' + p.g + ' · D ' + p.dr + ')</span>' : '') + (p.nd ? ' <span class="xs mut">· non donné</span>' : '') + '</span><span class="xs mut sb">' + (p.min ? p.min + ' min' : '') + '</span>' + ic('crayon', 18) + '</button>').join('');
+        x.pumps.map(p => '<button class="li q" data-a="pumpForm" data-id="' + p.id + '"><span class="s sb mut" style="width:48px">' + p.t + '</span><span class="grow sb">' + r(p.ml || 0) + ' ml' + (p.g != null && p.dr != null ? ' <span class="xs mut">(G ' + p.g + ' · D ' + p.dr + ')</span>' : '') + (p.nd ? ' <span class="xs mut">· non donné</span>' : '') + (p.hum && S.profil !== 'papa' ? ' ' + SL.HUMEURS[p.hum - 1][1] : '') + '</span><span class="xs mut sb">' + (p.min ? p.min + ' min' : '') + '</span>' + ic('crayon', 18) + '</button>').join('');
     }
     if (!shown) o += '<div class="mut sb">Aucun tirage pour l\'instant. Lance ton premier depuis l\'accueil, ou importe ton historique dans les réglages.</div>';
     else o += '<button class="btn" data-a="histMore">Voir plus de jours</button>';
     return o + '</div>' + consoCard();
+  }
+  function humCard() {
+    if (S.profil === 'papa') return ''; const h = SL.humeurBilan(S, today, 7), h14 = SL.humeurBilan(S, today, 14); if (!h) return '';
+    const e = SL.HUMEURS[Math.max(0, Math.min(4, Math.round(h.moy) - 1))];
+    let o = '<div class="card"><div class="row"><div class="grow"><div class="s sb mut">Ton ressenti, ces 7 derniers jours</div><div class="mid">' + e[1] + ' ' + e[2] + '</div><div class="xs sb mut">' + String(h.moy.toFixed(1)).replace('.', ',') + ' sur 5, sur ' + h.n + ' tirage' + (h.n > 1 ? 's' : '') + '</div></div></div>' + (h.ressentis.length ? '<div class="s sb">Le plus souvent : ' + h.ressentis.slice(0, 3).map(([x, n]) => esc(x) + ' (' + n + ')').join(', ') + '</div>' : '');
+    if (h14 && h14.joursBas >= 8) o += '<div class="card warm s sb" style="padding:10px 12px;border-radius:16px">Ces deux dernières semaines ont souvent été difficiles. Si la tristesse, le stress ou l\'épuisement sont là presque tous les jours depuis plus de deux semaines, parles-en à ta sage-femme ou à ton médecin : ça arrive à beaucoup de mamans, et ça se soigne bien.</div><button class="btn" data-a="fiche" data-id="moral">Le moral après la naissance</button>';
+    return o + '</div>';
   }
   function chartProd() {
     const N = 30, ser = SL.series(D, today, N + 6), W = 340, H = 170, L = 34, B = 22, T = 8, pw = (W - L - 4) / N;
@@ -463,6 +471,7 @@
     const G = S.growth, last = k => { for (let i = G.length - 1; i >= 0; i--) if (G[i][k]) return G[i]; return null; }, kind = sel.gk || 'kg';
     const lab = { kg: ['Poids', 'kg'], cm: ['Taille', 'cm'], pc: ['Tour de tête', 'cm'] };
     let o = '<div class="row">' + mascot(C.nuit ? 'dodo' : 'content', 56) + '<div class="grow"><h1>' + esc(S.set.bebe) + '</h1><div class="s sb mut">' + ageTxt(today) + '</div></div><button class="btn pri" data-a="growForm">' + ic('plus', 20) + 'Mesure</button></div>';
+    o += bibJournalCard() + bibMomentsCard();
     o += '<div class="g3">' + ['kg', 'cm', 'pc'].map(k => { const l = last(k); return '<div class="card"><div class="xs sb mut">' + lab[k][0] + '</div><div class="mid">' + (l ? String(l[k]).replace('.', ',') + ' ' + lab[k][1] : '—') + '</div><div class="xs sb mut">' + (l ? fmtDate(l.d) : '') + '</div></div>'; }).join('') + '</div>';
     o += '<div class="card"><div class="tabs">' + ['kg', 'cm', 'pc'].map(k => '<button class="btn' + (k === kind ? ' on' : '') + '" data-a="gk" data-k="' + k + '">' + lab[k][0] + '</button>').join('') + '</div>' + chartGrow(kind, lab[kind]) + '<div class="xs sb mut">Zone colorée : repères de l\'OMS pour les garçons (du 3e au 97e percentile), pointillés : la médiane. C\'est le médecin qui interprète la courbe.</div></div>';
     const fs = S.feeds.slice().sort((a, b) => (a.d + a.t) < (b.d + b.t) ? 1 : -1).slice(0, 6);
@@ -471,9 +480,42 @@
     { const y = SL.day(D, SL.addDays(today, -1)), nuitF = C.x.feeds.filter(f => f.t < '08:00').concat(y.feeds.filter(f => f.t >= '21:00')), refus = nuitF.filter(f => f.refus).length;
       if (S.profil !== 'papa') o += '<div class="card"><div class="row"><div class="grow"><div class="s sb mut">Cette nuit</div><div class="b">' + (nuitF.length ? (nuitF.length - refus) + ' tétée' + (nuitF.length - refus > 1 ? 's' : '') + (refus ? ' · ' + refus + ' refus du sein' : '') : 'Rien de noté') + '</div></div><button class="btn" data-a="feedForm">Noter</button></div></div>'; }
     o += transCard();
-    o += '<div class="card"><div class="row"><div class="grow"><h2>Biberons du jour</h2><div class="s sb mut">' + (bd.liste.length ? (bd.mat + bd.inf) + ' ml en ' + bd.liste.length + ' biberon' + (bd.liste.length > 1 ? 's' : '') + (bd.mat ? ', dont ' + bd.mat + ' ml de ton lait' : '') : 'Aucun biberon noté aujourd\'hui') + '</div>' + bibSum(bd.liste, 's sb mut') + '</div><button class="btn" data-a="bibForm">Noter</button></div>' + bd.liste.map(b => '<button class="li q" data-a="bibForm" data-id="' + b.id + '"><span class="s sb mut" style="width:48px">' + b.t + '</span><span class="grow b">' + b.ml + ' ml <span class="xs sb mut">' + bibLab(b) + '</span></span>' + ic('crayon', 18) + '</button>').join('') + '</div>';
+    o += diversifCard();
     o += '<div class="card"><h2>Toutes les mesures</h2>' + (G.length ? G.slice().reverse().map(m => '<button class="li q" data-a="growForm" data-id="' + m.id + '"><span class="grow"><span class="b">' + fmtDate(m.d) + '</span> <span class="xs sb mut">' + ageTxt(m.d) + '</span><br><span class="s sb">' + [m.kg ? String(m.kg).replace('.', ',') + ' kg' : '', m.cm ? String(m.cm).replace('.', ',') + ' cm' : '', m.pc ? 'tête ' + String(m.pc).replace('.', ',') + ' cm' : ''].filter(Boolean).join(' · ') + '</span></span>' + ic('crayon', 18) + '</button>').join('') : '<div class="mut sb">Aucune mesure.</div>') + '</div>';
     return o;
+  }
+  /* ----- Ce que Léo a bu, jour par jour, comparé à la veille ----- */
+  function jourNom(d) { return d === today ? 'Aujourd\'hui' : d === SL.addDays(today, -1) ? 'Hier' : fmtDate(d); }
+  function difChip(df, partiel) { if (df == null) return ''; const t = df > 0 ? '▲ +' + df + ' ml' : df < 0 ? '▼ ' + String(df).replace('-', '−') + ' ml' : '= pareil'; return '<span class="dif ' + (df > 0 ? 'up' : df < 0 ? 'down' : 'eq') + '" title="' + (partiel ? 'par rapport à hier à la même heure' : 'par rapport à la veille') + '">' + t + '</span>'; }
+  function bibDetail(j) {
+    const parts = []; if (j.matN) parts.push('Lait maternel ' + j.mat + ' ml (' + j.matN + ')'); for (const m in j.marques) parts.push(esc(m) + ' ' + j.marques[m].ml + ' ml (' + j.marques[m].n + ')'); if (j.tetees) parts.push(j.tetees + ' tétée' + (j.tetees > 1 ? 's' : ''));
+    return parts.join(' · ');
+  }
+  function bibJournalCard() {
+    const J = SL.bibJournal(S, today, hm, sel.bjN || 7), B = esc(S.set.bebe);
+    let o = '<div class="card"><div class="row"><div class="grow"><h2>Ce que ' + B + ' a bu</h2><div class="xs sb mut">Comparé à la veille : en vert s\'il a bu plus, en rouge s\'il a bu moins. Touche un jour pour le détail.</div></div><button class="btn" data-a="bibForm">Noter</button></div>';
+    if (!J.length) return o + '<div class="s sb mut">Aucun biberon noté pour l\'instant.</div></div>';
+    o += J.map(j => { const ouvert = sel.bjOpen === j.d;
+      return '<button class="li q" data-a="bjOpen" data-d="' + j.d + '" style="align-items:flex-start"><span class="grow" style="text-align:left"><span class="b">' + jourNom(j.d) + '</span> <span class="sb">· ' + j.ml + ' ml en ' + j.n + ' biberon' + (j.n > 1 ? 's' : '') + '</span><br><span class="xs sb mut">' + (bibDetail(j) || 'Rien de noté') + (j.partiel && j.ref != null ? '<br>Hier à la même heure : ' + j.ref + ' ml' : '') + '</span></span>' + difChip(j.diff, j.partiel) + '</button>' +
+        (ouvert ? '<div style="padding:0 0 8px 8px">' + (j.liste.length ? j.liste.map(b => '<button class="li q" data-a="bibForm" data-id="' + b.id + '"><span class="s sb mut" style="width:48px">' + b.t + '</span><span class="grow sb">' + b.ml + ' ml · ' + (b.type === 'maternel' ? 'lait maternel' : esc(b.marque || 'lait infantile')) + (b.note ? ' <span class="xs mut">· ' + esc(b.note) + '</span>' : '') + '</span>' + ic('crayon', 18) + '</button>').join('') : '<div class="s sb mut">Aucun biberon ce jour-là.</div>') + '</div>' : ''); }).join('');
+    return o + '<button class="btn" data-a="bjPlus">Voir plus de jours</button></div>';
+  }
+  /* ----- À quel moment boit-il le plus ? (jours complets uniquement) ----- */
+  function bibMomentsCard() {
+    const nj = sel.bmN || 7, M = SL.bibMoments(S, today, nj), B = esc(S.set.bebe);
+    let o = '<div class="card"><h2>À quel moment boit-il le plus ?</h2><div class="tabs">' + [7, 14, 30].map(n => '<button class="btn' + (n === nj ? ' on' : '') + '" data-a="bmN" data-n="' + n + '">' + n + ' derniers jours</button>').join('') + '</div>';
+    if (M.jours < 2) return o + '<div class="s sb mut">Il faut au moins deux journées complètes de biberons notés pour calculer les moyennes.</div></div>';
+    const mx = Math.max(...M.creneaux.map(c => c.parBib || 0));
+    o += '<div class="s sb">Sur ' + M.jours + ' jours : <b>' + M.parJour + ' ml par jour</b> en moyenne, ' + M.parBib + ' ml par biberon, ' + String(M.bibParJour.toFixed(1)).replace('.', ',') + ' biberons par jour' + (M.ecart ? ', soit un biberon toutes les ' + dureeTxt(M.ecart) + ' environ' : '') + '.</div>';
+    o += '<div class="col" style="gap:8px" role="table" aria-label="Quantité moyenne par biberon selon le moment">' + M.creneaux.map(c => '<div role="row"><div class="row" style="justify-content:space-between"><span class="s ' + (M.best === c ? 'b' : 'sb') + '" role="cell">' + c.nom + ' <span class="xs mut">(' + SL.fmtH(c.a) + '–' + SL.fmtH(c.z === '24:00' ? '00:00' : c.z) + ')</span></span><span class="s sb" role="cell">' + (c.parBib != null ? c.parBib + ' ml par biberon · ' + String(c.bibJour.toFixed(1)).replace('.', ',') + ' / jour' : '—') + '</span></div>' + (c.parBib ? '<div class="mbar' + (M.best === c ? '' : ' lo') + '" style="width:' + Math.max(3, Math.round(100 * c.parBib / mx)) + '%"></div>' : '') + '</div>').join('') + '</div>';
+    if (M.best) o += '<div class="s sb">C\'est <b>' + M.best.nom.toLowerCase() + '</b> que ' + B + ' boit les plus gros biberons (' + M.best.parBib + ' ml en moyenne).</div>';
+    return o + '<div class="xs sb mut">Calculé sur les jours complets, sans aujourd\'hui. Chaque biberon compte dans le moment où il a été donné.</div></div>';
+  }
+  /* ----- Diversification : la fenêtre s'ouvre entre 4 et 6 mois ----- */
+  function diversifCard() {
+    if (!window.SLE || S.seen.divOk) return ''; const m = SLE.age(S.set.naissance, today); if (m < 3 || m >= 8) return '';
+    const B = esc(S.set.bebe);
+    return '<div class="card warm"><div class="s sb mut">Bientôt les premières cuillères</div><h2>' + (m < 4 ? 'La diversification commence à partir de 4 mois' : m < 6 ? 'C\'est la période de la diversification' : 'La diversification, c\'est maintenant') + '</h2><div class="s sb">Les recommandations françaises : commencer entre 4 et 6 mois révolus, jamais avant 4 mois et pas après 6, après en avoir parlé à votre médecin. Le lait reste son aliment principal : au début, ce sont juste quelques cuillères pour découvrir. Tous les aliments peuvent être proposés dès le début, y compris l\'œuf, l\'arachide et le gluten.</div><div class="g2"><button class="btn" data-a="fiche" data-id="diversif">En savoir plus</button><button class="btn ghost" data-a="divOk">Compris</button></div></div>';
   }
   function chartGrow(k, lab) {
     const ref = OMS[k], am = d => SL.diffDays(S.set.naissance, d) / 30.4375, data = S.growth.filter(m => m[k]).map(m => ({ x: am(m.d), y: m[k], d: m.d })).filter(p => p.x >= 0 && p.x <= 24);
@@ -621,9 +663,15 @@
     const c = S.chrono, cible = S.set.dureeCible, pct = Math.min(1, chronoSec() / 60 / cible), tips = ['Masse et comprime doucement tes seins : plus de lait sort.', 'Regarde une photo de ' + S.set.bebe + ' : ça aide le lait à couler.', 'Détends tes épaules, respire lentement.', 'Ta gourde est là ? Un grand verre pendant que ça tire.', 'Quand le lait ne coule plus, continue encore 2 minutes.'];
     sheet(head('Tirage en cours') + '<div class="card" style="align-items:center"><svg width="150" height="150" viewBox="0 0 132 132" aria-hidden="true"><circle cx="66" cy="66" r="58" fill="none" stroke="var(--soft)" stroke-width="10"/><circle id="chronoArc" cx="66" cy="66" r="58" fill="none" stroke="var(--acc)" stroke-width="10" stroke-linecap="round" stroke-dasharray="' + r(364 * pct) + ' 364" transform="rotate(-90 66 66)"/></svg><div style="margin-top:-112px;height:102px">' + mascot('boit', 74) + '</div><div class="big" id="chronoBig" aria-live="off">' + chronoTxt() + '</div><div class="s sb mut">Objectif ' + cible + ' min, puis 2 min après les dernières gouttes</div><div class="xs sb mut">Commencé à ' + SL.fmtH(SL.hm(new Date(c.t0))) + (c.pause ? ' · en pause : ce temps ne sera pas compté' : '') + '</div></div><div class="card warm"><div class="t">Pendant que tu tires</div><div class="sb s">' + esc(tips[Math.floor(Date.now() / 60000) % tips.length]) + '</div></div><div class="g2"><button class="btn big" data-a="chronoPause">' + (c.pause ? 'Reprendre' : 'Pause') + '</button><button class="btn pri big" data-a="chronoStop">Terminer</button></div><button class="btn eau" data-a="eau" data-ml="' + S.set.verre + '" data-stay="1">+ ' + S.set.verre + ' ml d\'eau pendant le tirage</button><button class="btn ghost s" data-a="chronoCancel">Annuler ce tirage</button>', 'chrono');
   }
+  /* Après chaque tirage : comment ça s'est passé, en un appui (facultatif). */
+  function humBloc(id) {
+    if (S.profil === 'papa') return ''; const p = S.pumps.find(z => z.id === id); if (!p) return '';
+    return '<div class="card"><div class="b">Comment ça s\'est passé ?</div><div class="row" style="gap:6px">' + SL.HUMEURS.map(([n, e, t]) => '<button class="hum' + (p.hum === n ? ' on' : '') + '" data-a="hum" data-id="' + id + '" data-n="' + n + '" aria-label="' + t + '" title="' + t + '">' + e + '</button>').join('') + '</div><div class="row" style="gap:6px;flex-wrap:wrap">' + SL.RESSENTIS.map(x => '<button class="chipb' + ((p.res || []).includes(x) ? ' on' : '') + '" data-a="humRes" data-id="' + id + '" data-r="' + x + '">' + x + '</button>').join('') + '</div><div class="xs sb mut" id="humMot">Facultatif. Ça n\'apparaît que sur ton profil, pas sur celui de ' + esc(S.set.papa || 'Papa') + '.</div></div>';
+  }
+  function humAsk(id) { if (!S.pumps.some(p => p.id === id)) return; sheet(head('Ton tirage') + humBloc(id) + '<button class="btn pri big" data-a="close">Terminé</button>', 'hum'); }
   function pumpForm(id, fromChrono) {
     const p = id ? S.pumps.find(z => z.id === id) : null, min = fromChrono != null ? fromChrono : p ? p.min : S.set.dureeCible, seul = p && p.g == null && p.dr == null;
-    sheet(head(p ? 'Modifier le tirage' : fromChrono != null ? 'Bravo ! Combien de lait ?' : 'Ajouter un tirage') + '<input type="hidden" id="p_id" value="' + (id || '') + '"><div class="g2">' + stepper('Sein gauche', 'p_g', p ? p.g : '') + stepper('Sein droit', 'p_d', p ? p.dr : '') + '</div>' + fld('Ou seulement le total (ml)', 'p_tot', seul ? p.ml : '', 'number', 'inputmode="numeric"') + '<div class="g3">' + fld('Date', 'p_date', p ? p.d : (fromChrono != null && S.chrono ? SL.ymd(new Date(S.chrono.t0)) : today), 'date') + fld('Heure', 'p_t', p ? p.t : (fromChrono != null && S.chrono ? SL.hm(new Date(S.chrono.t0)) : hm), 'time') + fld('Durée (min)', 'p_min', min || '', 'number', 'inputmode="numeric"') + '</div>' + ((p && p.nd) || (S.alcool || []).some(a => Date.now() - SL.alcFin(a).getTime() < 24 * 3600000) ? '<label class="row s sb" style="gap:10px;padding:6px 2px"><input type="checkbox" id="p_nd" style="width:22px;height:22px"' + ((p ? p.nd : SL.alcDans(S, fromChrono != null && S.chrono ? SL.ymd(new Date(S.chrono.t0)) : today, fromChrono != null && S.chrono ? SL.hm(new Date(S.chrono.t0)) : hm)) ? ' checked' : '') + '><span>Lait à ne pas donner (tiré pendant une pause alcool)</span></label>' : '') + '<button class="btn pri big" data-a="pumpSave">Enregistrer</button>' + (p ? '<button class="btn ghost" data-a="pumpDel" data-id="' + p.id + '">Supprimer ce tirage</button>' : ''), 'pump');
+    sheet(head(p ? 'Modifier le tirage' : fromChrono != null ? 'Bravo ! Combien de lait ?' : 'Ajouter un tirage') + '<input type="hidden" id="p_id" value="' + (id || '') + '"><div class="g2">' + stepper('Sein gauche', 'p_g', p ? p.g : '') + stepper('Sein droit', 'p_d', p ? p.dr : '') + '</div>' + fld('Ou seulement le total (ml)', 'p_tot', seul ? p.ml : '', 'number', 'inputmode="numeric"') + '<div class="g3">' + fld('Date', 'p_date', p ? p.d : (fromChrono != null && S.chrono ? SL.ymd(new Date(S.chrono.t0)) : today), 'date') + fld('Heure', 'p_t', p ? p.t : (fromChrono != null && S.chrono ? SL.hm(new Date(S.chrono.t0)) : hm), 'time') + fld('Durée (min)', 'p_min', min || '', 'number', 'inputmode="numeric"') + '</div>' + ((p && p.nd) || (S.alcool || []).some(a => Date.now() - SL.alcFin(a).getTime() < 24 * 3600000) ? '<label class="row s sb" style="gap:10px;padding:6px 2px"><input type="checkbox" id="p_nd" style="width:22px;height:22px"' + ((p ? p.nd : SL.alcDans(S, fromChrono != null && S.chrono ? SL.ymd(new Date(S.chrono.t0)) : today, fromChrono != null && S.chrono ? SL.hm(new Date(S.chrono.t0)) : hm)) ? ' checked' : '') + '><span>Lait à ne pas donner (tiré pendant une pause alcool)</span></label>' : '') + (p ? humBloc(p.id) : '') + '<button class="btn pri big" data-a="pumpSave">Enregistrer</button>' + (p ? '<button class="btn ghost" data-a="pumpDel" data-id="' + p.id + '">Supprimer ce tirage</button>' : ''), 'pump');
   }
   function feedForm(id) {
     const f = id ? S.feeds.find(z => z.id === id) : null;
@@ -701,7 +749,7 @@
 
   /* ---------- Actions ---------- */
   const A = {
-    go: d => { if (d.v === 'reglages') sel.appareils = null; go(d.v); }, back: () => go(go.prev && go.prev !== 'fiche' ? go.prev : 'bible'), fiche: d => { closeSheet(); go('fiche', d.id); }, close: () => { closeSheet(); compute(); render(); },
+    go: d => { if (d.v === 'reglages') sel.appareils = null; go(d.v); }, back: () => go(go.prev && go.prev !== 'fiche' ? go.prev : 'bible'), fiche: d => { closeSheet(); go('fiche', d.id); }, close: () => { closeSheet(); compute(); render(); if (sel.humApres && S.profil !== 'papa') { const id = sel.humApres; sel.humApres = null; setTimeout(() => humAsk(id), 250); } },
     syncNon: () => { S.seen.syncNon = 1; saveLocal(); render(); },
     prodJour: d => { const i = +d.i; sel.prod = sel.prod === i ? null : i; render(); },
     factNext: () => { sel.fact = (sel.fact || 0) + 1; if (S.profil !== 'papa' && view === 'accueil') { const n = SL.insights(S, D, today, hm).length; sel.msg = (n + sel.fact) % (n + BIENFAITS.length); } render(); },
@@ -731,6 +779,12 @@
     chronoStop: () => { pumpForm(null, Math.max(1, r(chronoSec() / 60))); }, chronoCancel: () => { S.chrono = null; persist(); closeSheet(); compute(); render(); },
     pumpForm: d => pumpForm(d.id),
     alcForm: d => alcForm(d.id),
+    bjOpen: d => { sel.bjOpen = sel.bjOpen === d.d ? null : d.d; render(); },
+    bjPlus: () => { sel.bjN = (sel.bjN || 7) + 14; render(); },
+    bmN: d => { sel.bmN = Number(d.n) || 7; render(); },
+    divOk: () => { S.seen.divOk = true; saveLocal(); render(); },
+    hum: d => { const p = S.pumps.find(z => z.id === d.id); if (!p) return; p.hum = Number(d.n); document.querySelectorAll('#sheet .hum').forEach(b => b.classList.toggle('on', b.dataset.n === d.n)); const m = $('#humMot'); if (m) m.textContent = p.hum <= 2 ? 'Merci de l\'avoir noté. Les tirages difficiles arrivent, ils ne disent rien de toi.' : p.hum >= 4 ? 'Tant mieux, garde ce moment en tête.' : 'Noté.'; persist(); },
+    humRes: d => { const p = S.pumps.find(z => z.id === d.id); if (!p) return; const l = new Set(p.res || []); if (l.has(d.r)) l.delete(d.r); else l.add(d.r); p.res = [...l]; document.querySelectorAll('#sheet [data-a=humRes]').forEach(b => b.classList.toggle('on', l.has(b.dataset.r))); persist(); },
     evAutre: () => { sel.evSaut = (sel.evSaut || 0) + 1; render(); },
     evFait: d => { const a = SLE.ACT.find(x => x.id === d.act); if (a && a.v) return evFaitForm(d.act); evNote(d.act, a ? null : null); sel.evSaut = 0; commit(d.act === 'routine' ? 'Bonne nuit ' + S.set.bebe + ' !' : 'Noté, bravo !'); },
     evMin: d => { evNote(d.act, Number(d.n) || 5); sel.evSaut = 0; closeSheet(); commit('Noté : ' + d.n + ' min sur le ventre'); },
@@ -752,10 +806,10 @@
       const moi = anc ? anc.id : rec.id, slot = SL.slotOf(S, t), avg = SL.slotAvg(S, D, today, 30)[slot], best = S.pumps.reduce((a, p) => p.id === moi ? a : Math.max(a, p.ml || 0), 0);
       closeSheet(); const lvl0 = C.lvl.i, bad0 = Object.keys(S.badges).length; commit();
       if (id) return toast('Tirage modifié');
-      if (C.lvl.i > lvl0 || Object.keys(S.badges).length > bad0) return;
+      if (C.lvl.i > lvl0 || Object.keys(S.badges).length > bad0) { sel.humApres = moi; return; } /* la question d'humeur viendra juste après le badge */
       const record = best > 0 && ml > best, dlt = avg != null ? r(ml - avg) : null;
       if (record) confetti();
-      sheet('<div class="card pop" style="align-items:center;text-align:center">' + mascot(record || (dlt != null && dlt >= 0) ? 'fete' : 'content', 96) + '<div class="big">' + r(ml) + ' ml</div><div class="b">' + (record ? 'Record battu ! Ton plus gros tirage.' : dlt == null ? 'Tirage enregistré, bravo.' : dlt >= 0 ? '+' + dlt + ' ml par rapport à ton ' + SL.fmtH(S.set.creneaux[slot]) + ' habituel' : 'Un peu sous ton ' + SL.fmtH(S.set.creneaux[slot]) + ' habituel. Ça arrive, et ce tirage a quand même passé commande pour demain.') + '</div>' + ptsChip('+' + SL.pumpPoints(ml)) + '</div><div class="card warm"><div class="t">Et maintenant</div><div class="s sb">Un grand verre d\'eau, et tu peux être fière de toi.</div></div><div class="g2"><button class="btn eau big" data-a="eau" data-ml="' + S.set.verre + '">+ ' + S.set.verre + ' ml d\'eau</button><button class="btn pri big" data-a="close">Super !</button></div>', 'fete');
+      sheet('<div class="card pop" style="align-items:center;text-align:center">' + mascot(record || (dlt != null && dlt >= 0) ? 'fete' : 'content', 96) + '<div class="big">' + r(ml) + ' ml</div><div class="b">' + (record ? 'Record battu ! Ton plus gros tirage.' : dlt == null ? 'Tirage enregistré, bravo.' : dlt >= 0 ? '+' + dlt + ' ml par rapport à ton ' + SL.fmtH(S.set.creneaux[slot]) + ' habituel' : 'Un peu sous ton ' + SL.fmtH(S.set.creneaux[slot]) + ' habituel. Ça arrive, et ce tirage a quand même passé commande pour demain.') + '</div>' + ptsChip('+' + SL.pumpPoints(ml)) + '</div>' + humBloc(moi) + '<div class="card warm"><div class="t">Et maintenant</div><div class="s sb">Un grand verre d\'eau, et tu peux être fière de toi.</div></div><div class="g2"><button class="btn eau big" data-a="eau" data-ml="' + S.set.verre + '">+ ' + S.set.verre + ' ml d\'eau</button><button class="btn pri big" data-a="close">Super !</button></div>', 'fete');
     },
     pumpDel: d => { S.pumps = S.pumps.filter(p => p.id !== d.id); closeSheet(); commit('Tirage supprimé'); },
     feedForm: d => feedForm(d.id),
