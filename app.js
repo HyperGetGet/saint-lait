@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.12.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.13.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   window.SL_VERSION = VERSION;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let rev = 0; /* numéro de la dernière écriture connue sur le disque */
@@ -98,7 +98,7 @@
 
   /* ---------- Petits outils d'affichage ---------- */
   const ICONS = {
-    maison: '<path d="M4 11l8-7 8 7v9H4z"/>', bulle: '<path d="M4 5h16v11H9l-5 4z"/>', oeil: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', bras: '<circle cx="12" cy="5" r="2.5"/><path d="M12 8v6M7 10l5 2 5-2M9 21l3-7 3 7"/>', hochet: '<circle cx="9" cy="9" r="5"/><path d="M13 13l7 7"/>', verre: '<path d="M7 3h10l-1 6a4 4 0 0 1-8 0z"/><path d="M12 13v7M8 21h8"/>', biberon: '<path d="M10 2h4v3l2 1.5V8H8V6.5L10 5z"/><path d="M8 8h8l1 3v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9z"/><path d="M7 14h4M7 17.5h3"/>',
+    maison: '<path d="M4 11l8-7 8 7v9H4z"/>', cuillere: '<ellipse cx="12" cy="7" rx="4" ry="5"/><path d="M12 12v9"/>', bulle: '<path d="M4 5h16v11H9l-5 4z"/>', oeil: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', bras: '<circle cx="12" cy="5" r="2.5"/><path d="M12 8v6M7 10l5 2 5-2M9 21l3-7 3 7"/>', hochet: '<circle cx="9" cy="9" r="5"/><path d="M13 13l7 7"/>', verre: '<path d="M7 3h10l-1 6a4 4 0 0 1-8 0z"/><path d="M12 13v7M8 21h8"/>', biberon: '<path d="M10 2h4v3l2 1.5V8H8V6.5L10 5z"/><path d="M8 8h8l1 3v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9z"/><path d="M7 14h4M7 17.5h3"/>',
     goutte: '<path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/>', bebe: '<circle cx="12" cy="13" r="8"/><path d="M9 13h.01M15 13h.01M10 16c1 1 3 1 4 0M11 5c.5-2 3-1.5 2.5 0"/>',
     medaille: '<circle cx="12" cy="9" r="5"/><path d="M9 13l-2 8 5-3 5 3-2-8"/>', livre: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M9 8h6"/>',
     ampoule: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>', reglage: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
@@ -196,6 +196,7 @@
     o += '<div class="card"><div><div class="s sb mut">' + (papa ? 'Lait tiré par ' + esc(who) + ' aujourd\'hui' : 'Lait tiré aujourd\'hui') + '</div><div class="big">' + r(x.ml) + ' ml</div><div class="s sb mut">' + x.n + ' tirage' + (x.n > 1 ? 's' : '') + ' sur ' + S.set.tiragesReq + (x.exc ? ' · ' + x.exc + ' en pause' : '') + yTxt + '</div></div><div class="g4">' +
       slots.map(s => s.n ? '<div class="slot"><div class="xs sb mut">' + SL.fmtH(s.c) + '</div><div class="v">' + r(s.ml) + '</div></div>' : '<div class="slot todo"><div class="xs sb mut">' + SL.fmtH(s.c) + '</div><div class="xs b mut">' + (x.excS && x.excS[S.set.creneaux.indexOf(s.c)] ? 'en pause' : s.c < hm ? 'à faire' : 'à venir') + '</div></div>').join('') + '</div>' + suite + '</div>';
     o += bibQuick();
+    o += repasCard(true);
     if (!evHaut) o += eveilCard();
     o += transCard();
     const wp = Math.min(100, r(x.water / C.goal * 100)), exp = SL.waterExpected(S, hm), retard = x.water < exp - C.goal / 8 && hm >= '08:30';
@@ -378,8 +379,8 @@
     dialOpen = !!on;
     if (dialOpen) {
       const b = (a, icon, t, cls) => '<button role="menuitem" class="' + (cls || '') + '" data-a="' + a + '"><span class="lb">' + t + '</span><span class="ro">' + ic(icon, 24) + '</span></button>';
-      $('#dial').innerHTML = S.profil === 'papa' ? b('bibForm', 'biberon', 'Biberon', 'pri') + b('pumpForm', 'crayon', 'Tirage déjà fait') + b('feedForm', 'coeur', 'Tétée') + b('growForm', 'courbe', 'Mesure de ' + esc(S.set.bebe)) + b('alcForm', 'verre', 'Verre d\'alcool') + b('ideeForm', 'ampoule', 'Idée ou bug') :
-        (S.chrono ? b('chrono', 'horloge', 'Tirage en cours', 'pri') : b('chronoStart', 'horloge', 'Démarrer un tirage', 'pri')) + b('pumpForm', 'crayon', 'Tirage déjà fait') + b('feedForm', 'coeur', 'Tétée') + b('bibForm', 'biberon', 'Biberon') + b('eauForm', 'goutte', 'Eau bue') + b('growForm', 'courbe', 'Mesure de ' + esc(S.set.bebe)) + b('alcForm', 'verre', 'Verre d\'alcool') + b('ideeForm', 'ampoule', 'Idée ou bug');
+      $('#dial').innerHTML = S.profil === 'papa' ? b('bibForm', 'biberon', 'Biberon', 'pri') + b('pumpForm', 'crayon', 'Tirage déjà fait') + b('feedForm', 'coeur', 'Tétée') + b('repasForm', 'cuillere', 'Repas de ' + esc(S.set.bebe)) + b('growForm', 'courbe', 'Mesure de ' + esc(S.set.bebe)) + b('alcForm', 'verre', 'Verre d\'alcool') + b('ideeForm', 'ampoule', 'Idée ou bug') :
+        (S.chrono ? b('chrono', 'horloge', 'Tirage en cours', 'pri') : b('chronoStart', 'horloge', 'Démarrer un tirage', 'pri')) + b('pumpForm', 'crayon', 'Tirage déjà fait') + b('feedForm', 'coeur', 'Tétée') + b('bibForm', 'biberon', 'Biberon') + b('repasForm', 'cuillere', 'Repas de ' + esc(S.set.bebe)) + b('eauForm', 'goutte', 'Eau bue') + b('growForm', 'courbe', 'Mesure de ' + esc(S.set.bebe)) + b('alcForm', 'verre', 'Verre d\'alcool') + b('ideeForm', 'ampoule', 'Idée ou bug');
     }
     document.body.classList.toggle('dial', dialOpen); $('#fab').setAttribute('aria-expanded', dialOpen ? 'true' : 'false'); histSync();
   }
@@ -471,7 +472,7 @@
     const G = S.growth, last = k => { for (let i = G.length - 1; i >= 0; i--) if (G[i][k]) return G[i]; return null; }, kind = sel.gk || 'kg';
     const lab = { kg: ['Poids', 'kg'], cm: ['Taille', 'cm'], pc: ['Tour de tête', 'cm'] };
     let o = '<div class="row">' + mascot(C.nuit ? 'dodo' : 'content', 56) + '<div class="grow"><h1>' + esc(S.set.bebe) + '</h1><div class="s sb mut">' + ageTxt(today) + '</div></div><button class="btn pri" data-a="growForm">' + ic('plus', 20) + 'Mesure</button></div>';
-    o += bibJournalCard() + bibMomentsCard();
+    o += bibJournalCard() + repasCard(false) + bibMomentsCard();
     o += '<div class="g3">' + ['kg', 'cm', 'pc'].map(k => { const l = last(k); return '<div class="card"><div class="xs sb mut">' + lab[k][0] + '</div><div class="mid">' + (l ? String(l[k]).replace('.', ',') + ' ' + lab[k][1] : '—') + '</div><div class="xs sb mut">' + (l ? fmtDate(l.d) : '') + '</div></div>'; }).join('') + '</div>';
     o += '<div class="card"><div class="tabs">' + ['kg', 'cm', 'pc'].map(k => '<button class="btn' + (k === kind ? ' on' : '') + '" data-a="gk" data-k="' + k + '">' + lab[k][0] + '</button>').join('') + '</div>' + chartGrow(kind, lab[kind]) + '<div class="xs sb mut">Zone colorée : repères de l\'OMS pour les garçons (du 3e au 97e percentile), pointillés : la médiane. C\'est le médecin qui interprète la courbe.</div></div>';
     const fs = S.feeds.slice().sort((a, b) => (a.d + a.t) < (b.d + b.t) ? 1 : -1).slice(0, 6);
@@ -511,9 +512,103 @@
     if (M.best) o += '<div class="s sb">C\'est <b>' + M.best.nom.toLowerCase() + '</b> que ' + B + ' boit les plus gros biberons (' + M.best.parBib + ' ml en moyenne).</div>';
     return o + '<div class="xs sb mut">Calculé sur les jours complets, sans aujourd\'hui. Chaque biberon compte dans le moment où il a été donné.</div></div>';
   }
+  /* ----- Repas de Léo : la diversification (aliments goûtés, quantités, recettes, repères) ----- */
+  const ACC = [[1, '😋', 'Il a aimé'], [2, '😐', 'Bof'], [3, '🙅', 'Il a refusé']];
+  const REACT = ['Rougeurs autour de la bouche', 'Plaques ou boutons', 'Vomissement', 'Diarrhée', 'Constipation', 'Gonflement des lèvres ou du visage', 'Toux ou gêne pour respirer'];
+  const GRAVE = ['Gonflement des lèvres ou du visage', 'Toux ou gêne pour respirer'];
+  function rpNoms(r) { return (r.al || []).map(id => esc(SLR.nom(id))).join(', '); }
+  function rpLigne(r, edit) {
+    const nv = SLR.nouveaux(S, r), a = ACC.find(z => z[0] === r.acc), q = SLR.qteTxt(r), src = r.src === 'maison' ? 'fait maison' : r.src === 'pot' ? (r.marque ? esc(r.marque) : 'petit pot') : '';
+    const det = [q, src, r.by ? 'noté par ' + qui(r.by) : ''].filter(Boolean).join(' · ');
+    return '<' + (edit ? 'button class="li q" data-a="repasForm" data-id="' + r.id + '"' : 'div class="li"') + ' style="align-items:flex-start"><span class="s sb mut" style="width:48px">' + esc(r.t || '') + '</span><span class="grow" style="text-align:left"><span class="b">' + rpNoms(r) + '</span>' + (nv.length ? ' <span class="chip nouv">Nouveau</span>' : '') + (a ? ' <span title="' + a[2] + '">' + a[1] + '</span>' : '') +
+      (det ? '<br><span class="xs sb mut">' + det + '</span>' : '') + ((r.react || []).length ? '<br><span class="xs b" style="color:var(--danger,#8C1D12)">Réaction : ' + r.react.map(esc).join(', ') + '</span>' : '') + (r.note ? '<br><span class="xs sb mut">' + esc(r.note) + '</span>' : '') + '</span>' + (edit ? ic('crayon', 18) + '</button>' : '</div>');
+  }
+  /* Carte de l'onglet Léo (complète) ou de l'accueil (seulement une fois la diversification commencée). */
+  function repasCard(accueil) {
+    if (!window.SLR) return ''; const L = S.repas || [], B = esc(S.set.bebe);
+    if (!L.length) return accueil ? '' : '<div class="card"><div class="row"><div class="grow"><h2>Repas de ' + B + '</h2><div class="s sb mut">Chaque cuillère compte : notez ce qu\'il goûte, la quantité, s\'il a aimé. L\'appli tient la liste de ce qui reste à découvrir.</div></div><button class="btn pri" data-a="repasForm">Noter</button></div><button class="btn" data-a="go" data-v="repas">Aliments, recettes et repères</button></div>';
+    const jr = SLR.jour(S, today), g = SLR.gouts(S), nb = Object.keys(g).filter(id => (SLR.par(id) || {}).f !== 'mg').length;
+    let o = '<div class="card"><div class="row"><div class="grow"><h2>Repas de ' + B + '</h2><div class="xs sb mut">' + nb + ' aliment' + (nb > 1 ? 's' : '') + ' goûté' + (nb > 1 ? 's' : '') + ' depuis le ' + fmtDate(SLR.debut(S)) + '</div></div><button class="btn pri" data-a="repasForm">Noter</button></div>';
+    o += '<div class="s sb mut">Aujourd\'hui</div>' + (jr.length ? jr.map(r => rpLigne(r, true)).join('') : '<div class="s sb mut">Rien de noté pour l\'instant.</div>');
+    if (!accueil) { const jours = [...new Set(L.map(r => r.d).filter(d => d < today))].sort().reverse().slice(0, 3);
+      for (const d of jours) o += '<div class="s sb mut" style="margin-top:6px">' + jourNom(d) + '</div>' + SLR.jour(S, d).map(r => rpLigne(r, true)).join(''); }
+    const id = SLR.idee(S, today);
+    if (id && !accueil) o += '<div class="s sb">Idée pour la suite : <b>' + esc(id.nom) + '</b>' + (id.x ? ' (' + esc(id.x.replace(/\.$/, '').toLowerCase()) + ')' : '') + '.</div>';
+    return o + '<button class="btn" data-a="go" data-v="repas">' + (accueil ? 'Journal, aliments et recettes' : 'Tout voir : aliments, allergènes, recettes') + '</button></div>';
+  }
+  function vRepas() {
+    const B = esc(S.set.bebe), tab = sel.rpTab || 'journal', mois = window.SLE ? SLE.age(S.set.naissance, today) : 4;
+    let o = '<div class="row"><button class="ib" data-a="go" data-v="leo" aria-label="Retour">' + ic('retour') + '</button><div class="grow"><h1>Repas de ' + B + '</h1><div class="s sb mut">La diversification, cuillère après cuillère</div></div></div><button class="btn pri big" data-a="repasForm">' + ic('plus', 20) + 'Noter un repas</button>';
+    o += '<div class="tabs" style="flex-wrap:wrap">' + [['journal', 'Journal'], ['aliments', 'Aliments'], ['allergenes', 'Allergènes'], ['recettes', 'Recettes'], ['reperes', 'Repères']].map(([k, t]) => '<button class="btn' + (k === tab ? ' on' : '') + '" data-a="rpTab" data-t="' + k + '">' + t + '</button>').join('') + '</div>';
+    if (tab === 'journal') {
+      const jours = [...new Set((S.repas || []).map(r => r.d))].sort().reverse(), n = sel.rpJ || 14;
+      if (!jours.length) return o + '<div class="card"><div class="s sb mut">Aucun repas noté pour l\'instant. Le premier : appuyez sur « Noter un repas ».</div></div>';
+      o += jours.slice(0, n).map(d => { const l = SLR.jour(S, d), nv = l.reduce((k, r) => k + SLR.nouveaux(S, r).length, 0);
+        return '<div class="card"><div class="row"><h2 class="grow">' + jourNom(d) + '</h2><span class="xs sb mut">' + l.length + ' repas' + (nv ? ' · ' + nv + ' nouveauté' + (nv > 1 ? 's' : '') : '') + '</span></div>' + l.map(r => rpLigne(r, true)).join('') + '</div>'; }).join('');
+      return o + (jours.length > n ? '<button class="btn" data-a="rpJ">Voir plus de jours</button>' : '');
+    }
+    if (tab === 'aliments') {
+      const P = SLR.progres(S), id = SLR.idee(S, today);
+      if (id) o += '<div class="card warm"><div class="s sb mut">Idée pour le prochain aliment</div><h2>' + esc(id.nom) + '</h2>' + (id.x ? '<div class="s sb">' + esc(id.x) + '</div>' : '') + '<div class="g2">' + (id.recette ? '<button class="btn" data-a="rcVoir" data-id="' + id.recette.id + '">La recette</button>' : '') + '<button class="btn inv" data-a="repasForm" data-al="' + id.id + '">Noter ce repas</button></div></div>';
+      o += '<div class="xs sb mut">Touchez un aliment pour noter un repas avec. Un aliment refusé n\'est pas un échec : il faut parfois le proposer de nombreuses fois avant qu\'il l\'accepte.</div>';
+      o += P.map(p => { const pc = Math.round(100 * p.faits / p.total);
+        return '<div class="card"><div class="row"><h2 class="grow">' + p.ic + ' ' + esc(p.nom) + '</h2><span class="s b">' + p.faits + ' / ' + p.total + '</span></div><div class="bar"><i style="width:' + pc + '%"></i></div>' +
+          '<div class="row" style="flex-wrap:wrap;gap:6px">' + p.liste.map(a => { const z = a.g, ac = z && ACC.find(k => k[0] === z.acc);
+            return '<button class="chipb' + (z ? ' on' : '') + '" data-a="repasForm" data-al="' + esc(a.id) + '" title="' + (z ? 'Goûté ' + z.n + ' fois, la dernière le ' + fmtDate(z.dernier) : 'Pas encore goûté') + '">' + (z ? '✓ ' : '') + esc(a.nom) + (z && z.n > 1 ? ' ×' + z.n : '') + (ac ? ' ' + ac[1] : '') + (z && z.react ? ' ⚠' : '') + '</button>'; }).join('') + '</div></div>'; }).join('');
+      return o + '<div class="xs sb mut">✓ déjà goûté · ×3 nombre de fois · ⚠ une réaction a été notée.</div>';
+    }
+    if (tab === 'allergenes') {
+      o += '<div class="card"><div class="s sb">Les aliments qui peuvent donner des allergies (œuf, arachide, gluten, poisson, fruits à coque…) se proposent dès le début de la diversification, entre 4 et 6 mois, comme les autres. Les introduire tôt aide à prévenir les allergies. Une fois introduits, on continue à en donner régulièrement.</div><div class="xs sb mut">Si votre bébé a un eczéma sévère ou a déjà fait une réaction allergique, demandez d\'abord l\'avis de votre médecin.</div></div>';
+      o += '<div class="card">' + SLR.allergenes(S).map(a => '<div class="li"><span class="grow"><span class="b">' + esc(a.nom) + '</span><br><span class="xs sb mut">' + (a.n ? 'Goûté ' + a.n + ' fois, la dernière le ' + fmtDate(a.dernier) + (a.dernier < SL.addDays(today, -7) ? ' · à reproposer' : '') : 'Pas encore goûté') + '</span></span>' + (a.react ? '<span class="dif down">réaction notée</span>' : a.n ? '<span class="dif up">✓</span>' : '<button class="btn ghost s" data-a="repasForm" data-al="' + a.al[0] + '">Noter</button>') + '</div>').join('') + '</div>';
+      return o + '<div class="card warm"><div class="b">Une réaction ?</div><div class="s sb">Gonflement des lèvres ou du visage, gêne pour respirer, toux brutale, malaise, pâleur : <b>appelez le 15 (ou le 112) tout de suite</b>. Rougeurs légères autour de la bouche, boutons, vomissement ou diarrhée : arrêtez cet aliment et parlez-en à votre médecin avant de le redonner.</div><button class="btn inv" data-a="fiche" data-id="repas">Lire la fiche</button></div>';
+    }
+    if (tab === 'recettes') {
+      o += '<div class="card"><div class="s sb">Cuisson à la vapeur ou à l\'eau, sans sel ni sucre. Au début : mixé très finement. Au moment de servir, ajoutez <b>1 cuillère à café d\'huile crue</b> (colza, noix ou olive, en variant) ou une noisette de beurre.</div><div class="xs sb mut">Repère : 1 cuillère à soupe de légumes cuits ≈ 30 g. Au début, il ne mangera qu\'une partie d\'une portion : c\'est normal.</div></div>';
+      o += SLR.RECETTES.filter(r => r.m <= Math.max(mois, 4) + 1).map(r => { const ouv = sel.rcOpen === r.id, nv = r.al.filter(id => !SLR.gouts(S)[id]).length;
+        return '<div class="card" id="rc_' + r.id + '"><button class="li q" data-a="rcOpen" data-id="' + r.id + '"><span class="grow" style="text-align:left"><span class="b">' + esc(r.t) + '</span><br><span class="xs sb mut">' + r.al.map(id => esc(SLR.nom(id))).join(', ') + (nv ? ' · ' + nv + ' à découvrir' : ' · tout est déjà goûté') + (r.m > mois ? ' · plutôt vers ' + r.m + ' mois' : '') + '</span></span><span class="xs sb mut">' + (ouv ? '▲' : '▼') + '</span></button>' +
+          (ouv ? '<div class="s sb"><b>Ingrédients</b><br>' + r.ing.map(i => '• ' + esc(i)).join('<br>') + '</div><div class="s sb"><b>Cuisson</b> : ' + esc(r.cuis) + '</div><div class="s sb"><b>Préparation</b> : ' + esc(r.x) + '</div><div class="s sb"><b>Ça fait</b> : ' + esc(r.port) + '</div><div class="xs sb mut">' + esc(SLR.CONSERVATION) + '</div><button class="btn inv" data-a="repasForm" data-al="' + r.al.join(',') + '" data-src="maison">Noter ce repas</button>' : '') + '</div>'; }).join('');
+      return o;
+    }
+    o += '<div class="card"><h2>Les quantités à ' + mois + ' mois</h2>' + SLR.reperes(mois).map(t => '<div class="s sb">• ' + esc(t) + '</div>').join('') + '<div class="xs sb mut">Ce sont des repères, pas des objectifs : on suit son appétit et on ne force jamais. Il ouvre la bouche quand il a faim, il tourne la tête quand il n\'en veut plus.</div></div>';
+    o += '<div class="card"><h2>À ne pas lui donner</h2>' + SLR.EVITER.map(([a, b]) => '<div class="s sb">• <b>' + esc(a) + '</b> : ' + esc(b) + '</div>').join('') + '</div>';
+    o += '<div class="card"><h2>Conserver les purées maison</h2><div class="s sb">' + esc(SLR.CONSERVATION) + '</div></div>';
+    return o + '<div class="g2"><button class="btn" data-a="fiche" data-id="diversif">La diversification</button><button class="btn" data-a="fiche" data-id="repas">Préparer ses repas</button></div><div class="xs sb mut">Sources : Santé publique France (recommandations 2021 pour les moins de 3 ans), HCSP 2020, Anses. Liens dans les fiches.</div>';
+  }
+  /* Formulaire d'un repas. Les choix se redessinent sur place, sans toucher aux champs déjà remplis. */
+  function repasForm(id, al, src) {
+    const r = id ? (S.repas || []).find(z => z.id === id) : null, g = SLR.gouts(S);
+    sel.rp = { al: r ? (r.al || []).slice() : (al || []).slice(), u: r ? r.u || 'cc' : 'cc', src: r ? r.src || null : src || null, acc: r ? r.acc || null : null, react: r ? (r.react || []).slice() : [], f: Object.keys(g).length ? 'deja' : 'leg' };
+    const der = (S.repas || []).slice().sort((a, b) => (a.d + a.t) < (b.d + b.t) ? 1 : -1).find(z => z.src === 'pot' && z.marque);
+    sheet(head(r ? 'Modifier le repas' : 'Repas de ' + esc(S.set.bebe)) + '<input type="hidden" id="rp_id" value="' + (r ? r.id : '') + '">' +
+      '<div class="g2">' + fld('Date', 'rp_d', r ? r.d : today, 'date') + fld('Heure', 'rp_t', r ? r.t : hm, 'time') + '</div>' +
+      '<div class="f">Ce qu\'il a mangé<div id="rp_sel" class="row" style="flex-wrap:wrap;gap:6px"></div></div><div id="rp_fam" class="row" style="flex-wrap:wrap;gap:6px"></div><div id="rp_cat" class="row" style="flex-wrap:wrap;gap:6px"></div>' +
+      '<div class="row" style="gap:8px;align-items:flex-end"><div class="grow">' + fld('Autre aliment', 'rp_autre', '', 'text', 'placeholder="Ex. : purée de panais et carotte"') + '</div><button class="btn" data-a="rpAutre">Ajouter</button></div>' +
+      '<div class="f">Quantité mangée<div class="row" style="gap:8px">' + '<input id="rp_q" type="text" inputmode="decimal" style="width:90px" value="' + (r && r.q != null ? String(r.q).replace('.', ',') : '') + '" placeholder="1"><div id="rp_u" class="row grow" style="flex-wrap:wrap;gap:6px"></div></div></div>' +
+      '<div class="f">Préparation<div id="rp_src" class="row" style="flex-wrap:wrap;gap:6px"></div></div>' + fld('Marque du petit pot', 'rp_m', r ? r.marque || '' : der ? der.marque : '', 'text', 'placeholder="Facultatif"') +
+      '<div class="f">Il a aimé ?<div id="rp_acc" class="row" style="flex-wrap:wrap;gap:6px"></div></div>' +
+      '<div class="f">Une réaction après le repas ?<div id="rp_re" class="row" style="flex-wrap:wrap;gap:6px"></div></div><div id="rp_warn"></div>' +
+      fld('Note', 'rp_n', r ? r.note || '' : '', 'text', 'placeholder="Ex. : a fait la grimace puis en a redemandé"') +
+      '<button class="btn pri big" data-a="repasSave">Enregistrer</button>' + (r ? '<button class="btn ghost" data-a="repasDel" data-id="' + r.id + '">Supprimer ce repas</button>' : '') + '<button class="btn ghost" data-a="rpVers">Recettes et repères</button>', 'repas');
+    rpDraw();
+  }
+  function rpDraw() {
+    const p = sel.rp; if (!p || !$('#rp_sel')) return; const g = SLR.gouts(S), chip = (a, on, attrs, t) => '<button class="chipb' + (on ? ' on' : '') + '" data-a="' + a + '" ' + attrs + '>' + t + '</button>';
+    $('#rp_sel').innerHTML = p.al.length ? p.al.map(id => chip('rpAl', true, 'data-id="' + esc(id) + '"', esc(SLR.nom(id)) + (g[id] ? '' : ' · nouveau') + ' ✕')).join('') : '<span class="s sb mut">Choisissez ci-dessous (un ou plusieurs aliments).</span>';
+    const fams = (Object.keys(g).length ? [['deja', 'Déjà goûtés', '✓']] : []).concat(SLR.FAM);
+    $('#rp_fam').innerHTML = fams.map(([f, n, i]) => chip('rpF', f === p.f, 'data-f="' + f + '" style="padding:6px 10px;font-size:13px"', i + ' ' + esc(n))).join('');
+    const l = p.f === 'deja' ? Object.keys(g).sort((a, b) => g[b].dernier < g[a].dernier ? -1 : 1).map(id => ({ id, nom: SLR.nom(id) })) : SLR.AL.filter(a => a.f === p.f);
+    $('#rp_cat').innerHTML = l.map(a => chip('rpAl', p.al.includes(a.id), 'data-id="' + esc(a.id) + '"', esc(a.nom) + (p.f !== 'deja' && g[a.id] ? ' ✓' : ''))).join('');
+    $('#rp_u').innerHTML = [['cc', 'c. à café'], ['g', 'grammes'], ['pot', 'petit pot']].map(([u, t]) => chip('rpU', p.u === u, 'data-u="' + u + '"', t)).join('');
+    $('#rp_src').innerHTML = [['maison', 'Fait maison'], ['pot', 'Petit pot']].map(([s, t]) => chip('rpSrc', p.src === s, 'data-s="' + s + '"', t)).join('');
+    $('#rp_acc').innerHTML = ACC.map(([n, e, t]) => chip('rpAcc', p.acc === n, 'data-n="' + n + '"', e + ' ' + t)).join('');
+    $('#rp_re').innerHTML = REACT.map(t => chip('rpRe', p.react.includes(t), 'data-t="' + esc(t) + '" style="padding:6px 10px;font-size:13px"', esc(t))).join('');
+    const grave = p.react.some(t => GRAVE.includes(t)), info = p.al.map(id => SLR.par(id)).filter(a => a && a.x && !g[a.id]);
+    $('#rp_warn').innerHTML = (grave ? '<div class="card warm b">Gonflement ou gêne pour respirer : appelez le 15 (ou le 112) tout de suite.</div>' : p.react.length ? '<div class="s sb">Arrêtez cet aliment pour l\'instant et parlez-en à votre médecin avant de le redonner.</div>' : '') +
+      (info.length ? '<div class="xs sb mut">' + info.map(a => esc(a.nom) + ' : ' + esc(a.x)).join('<br>') + '</div>' : '');
+  }
   /* ----- Diversification : la fenêtre s'ouvre entre 4 et 6 mois ----- */
   function diversifCard() {
-    if (!window.SLE || S.seen.divOk) return ''; const m = SLE.age(S.set.naissance, today); if (m < 3 || m >= 8) return '';
+    if (!window.SLE || S.seen.divOk || (S.repas || []).length) return ''; const m = SLE.age(S.set.naissance, today); if (m < 3 || m >= 8) return '';
     const B = esc(S.set.bebe);
     return '<div class="card warm"><div class="s sb mut">Bientôt les premières cuillères</div><h2>' + (m < 4 ? 'La diversification commence à partir de 4 mois' : m < 6 ? 'C\'est la période de la diversification' : 'La diversification, c\'est maintenant') + '</h2><div class="s sb">Les recommandations françaises : commencer entre 4 et 6 mois révolus, jamais avant 4 mois et pas après 6, après en avoir parlé à votre médecin. Le lait reste son aliment principal : au début, ce sont juste quelques cuillères pour découvrir. Tous les aliments peuvent être proposés dès le début, y compris l\'œuf, l\'arachide et le gluten.</div><div class="g2"><button class="btn" data-a="fiche" data-id="diversif">En savoir plus</button><button class="btn ghost" data-a="divOk">Compris</button></div></div>';
   }
@@ -610,7 +705,7 @@
   }
   function quandVu(t) { const m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'à l\'instant' : m < 60 ? 'il y a ' + m + ' min' : m < 1440 ? 'il y a ' + Math.round(m / 60) + ' h' : 'il y a ' + Math.round(m / 1440) + ' j'; }
   async function chargeAppareils() { if (sel.appChargement) return; sel.appChargement = true; try { sel.appareils = await window.SLSync.appareils(); } catch (e) { sel.appareils = []; } sel.appChargement = false; if (view === 'reglages' && !sheetKind) render(); }
-  const VIEWS = { accueil: vAccueil, tirages: vTirages, eau: vEau, leo: vLeo, trophees: vTrophees, bible: vBible, fiche: vFiche, idees: vIdees, reglages: vReglages };
+  const VIEWS = { accueil: vAccueil, tirages: vTirages, eau: vEau, leo: vLeo, repas: vRepas, trophees: vTrophees, bible: vBible, fiche: vFiche, idees: vIdees, reglages: vReglages };
   const TABS_ALL = [['accueil', 'maison', 'Accueil'], ['tirages', 'biberon', 'Tirages'], ['eau', 'goutte', 'Eau'], ['leo', 'bebe', ''], ['trophees', 'medaille', 'Trophées']];
   function render() {
     document.body.classList.toggle('nuit', C.nuit); document.body.classList.toggle('paysage', S.set.theme === 'paysage' && !!window.SLScene);
@@ -688,8 +783,9 @@
   function bibForm(id) {
     const b = id ? S.bottles.find(z => z.id === id) : null, L = laitsOrd(), m0 = b ? (b.marque || '') : laitDefaut();
     if (m0 && L.indexOf(m0) < 0) L.push(m0);
-    sheet(head(b ? 'Modifier le biberon' : 'Noter un biberon') + '<input type="hidden" id="b_id" value="' + (id || '') + '"><label class="f">Quel lait ?<select id="b_type"><option value="maternel"' + (!b || b.type === 'maternel' ? ' selected' : '') + '>Lait maternel</option><option value="infantile"' + (b && b.type !== 'maternel' ? ' selected' : '') + '>Lait infantile</option></select></label>' +
-      '<input type="hidden" id="b_marque" value="' + esc(m0) + '">' + (L.length ? '<div class="f">Marque (si lait infantile)<div class="row" style="flex-wrap:wrap;gap:8px">' + L.map(m => '<button class="chipb' + (m === m0 ? ' on' : '') + '" data-a="bmarque" data-m="' + esc(m) + '">' + esc(m) + '</button>').join('') + '</div></div>' : '') +
+    const ty = !b || b.type === 'maternel' ? 'maternel' : 'infantile';
+    sheet(head(b ? 'Modifier le biberon' : 'Noter un biberon') + '<input type="hidden" id="b_id" value="' + (id || '') + '"><input type="hidden" id="b_type" value="' + ty + '"><div class="f">Quel lait ?<div class="g2">' + [['maternel', 'Lait maternel'], ['infantile', 'Lait infantile']].map(([k, t]) => '<button class="chipb' + (k === ty ? ' on' : '') + '" data-a="btype" data-t="' + k + '">' + t + '</button>').join('') + '</div></div>' +
+      '<input type="hidden" id="b_marque" value="' + esc(m0) + '">' + (L.length ? '<div class="f" id="b_marques"' + (ty === 'maternel' ? ' style="display:none"' : '') + '>Quelle marque ?<div class="row" style="flex-wrap:wrap;gap:8px">' + L.map(m => '<button class="chipb' + (m === m0 ? ' on' : '') + '" data-a="bmarque" data-m="' + esc(m) + '">' + esc(m) + '</button>').join('') + '</div></div>' : '') +
       fld('Quantité bue (ml)', 'b_ml', b ? b.ml : '', 'number', 'inputmode="numeric"') + '<div class="g4">' + [30, 60, 90, 120, 150, 180, 210, 240].map(v => '<button class="btn" data-a="bset" data-ml="' + v + '">' + v + '</button>').join('') + '</div><div class="g2">' + fld('Date', 'b_date', b ? b.d : today, 'date') + fld('Heure', 'b_t', b ? b.t : hm, 'time') + '</div>' +
       fld('Note (facultatif)', 'b_note', b && b.note ? b.note : '', 'text', 'maxlength="80" placeholder="ex. a tout bu, a régurgité"') +
       '<button class="btn pri big" data-a="bibSave">Enregistrer</button>' + (b ? '<button class="btn ghost" data-a="bibDel" data-id="' + b.id + '">Supprimer</button>' : ''), 'bib');
@@ -779,6 +875,28 @@
     chronoStop: () => { pumpForm(null, Math.max(1, r(chronoSec() / 60))); }, chronoCancel: () => { S.chrono = null; persist(); closeSheet(); compute(); render(); },
     pumpForm: d => pumpForm(d.id),
     alcForm: d => alcForm(d.id),
+    repasForm: d => repasForm(d.id, d.al ? d.al.split(',') : null, d.src),
+    rpF: d => { sel.rp.f = d.f; rpDraw(); },
+    rpAl: d => { const l = sel.rp.al, i = l.indexOf(d.id); if (i >= 0) l.splice(i, 1); else l.push(d.id); rpDraw(); },
+    rpAutre: () => { const id = SLR.perso(val('rp_autre')); if (!id) return toast('Écris le nom de l\'aliment'); if (!sel.rp.al.includes(id)) sel.rp.al.push(id); $('#rp_autre').value = ''; rpDraw(); },
+    rpU: d => { sel.rp.u = d.u; rpDraw(); },
+    rpSrc: d => { sel.rp.src = sel.rp.src === d.s ? null : d.s; rpDraw(); },
+    rpAcc: d => { const n = +d.n; sel.rp.acc = sel.rp.acc === n ? null : n; rpDraw(); },
+    rpRe: d => { const l = sel.rp.react, i = l.indexOf(d.t); if (i >= 0) l.splice(i, 1); else l.push(d.t); rpDraw(); },
+    repasSave: () => {
+      const p = sel.rp; if (!p) return; const autre = SLR.perso(val('rp_autre')); if (autre && !p.al.includes(autre)) p.al.push(autre);
+      if (!p.al.length) return toast('Choisis au moins un aliment');
+      if (!S.repas) S.repas = []; const id = val('rp_id'), q = num('rp_q');
+      const rec = { d: val('rp_d') || today, t: val('rp_t') || hm, al: p.al.slice(), q: q == null ? null : q, u: p.u, src: p.src, marque: p.src === 'pot' ? (val('rp_m').trim() || null) : null, acc: p.acc, react: p.react.slice(), note: val('rp_n').trim() || null };
+      const anc = id ? S.repas.find(z => z.id === id) : null; if (anc) Object.assign(anc, rec); else { rec.id = SL.uid(); rec.by = S.profil; S.repas.push(rec); }
+      const nv = SLR.nouveaux(S, anc || rec); closeSheet(); commit(); sel.rp = null;
+      toast(nv.length ? 'Noté. Première fois : ' + nv.map(SLR.nom).join(', ') + ' !' : 'Repas noté'); },
+    repasDel: d => { S.repas = (S.repas || []).filter(z => z.id !== d.id); closeSheet(); commit(); toast('Repas supprimé'); },
+    rpTab: d => { sel.rpTab = d.t; render(); },
+    rpVers: () => { closeSheet(); go('repas'); },
+    rpJ: () => { sel.rpJ = (sel.rpJ || 14) + 14; render(); },
+    rcOpen: d => { sel.rcOpen = sel.rcOpen === d.id ? null : d.id; render(); },
+    rcVoir: d => { sel.rpTab = 'recettes'; sel.rcOpen = d.id; render(); const e = document.getElementById('rc_' + d.id); if (e) e.scrollIntoView({ block: 'start' }); },
     bjOpen: d => { sel.bjOpen = sel.bjOpen === d.d ? null : d.d; render(); },
     bjPlus: () => { sel.bjN = (sel.bjN || 7) + 14; render(); },
     bmN: d => { sel.bmN = Number(d.n) || 7; render(); },
@@ -819,7 +937,9 @@
     add: () => setDial(!dialOpen),
     bibForm: d => bibForm(d.id), bset: d => { $('#b_ml').value = d.ml; },
     bibSave: () => { const id = val('b_id'), ml = num('b_ml'); if (!ml || ml <= 0 || ml > 500) return toast('Indique la quantité bue, en ml.'); const type = val('b_type'), marque = type === 'maternel' ? '' : val('b_marque').trim(), note = val('b_note').trim(), rec = { d: val('b_date') || today, t: val('b_t') || hm, type, ml: r(ml) }; let o; if (id) { o = S.bottles.find(z => z.id === id); Object.assign(o, rec); } else { rec.id = SL.uid(); S.bottles.push(rec); o = rec; } if (marque) o.marque = marque; else delete o.marque; if (note) o.note = note; else delete o.note; closeSheet(); commit('Biberon noté'); },
-    bmarque: d => { $('#b_marque').value = d.m; document.querySelectorAll('#sheetIn .chipb').forEach(c => c.classList.toggle('on', c.dataset.m === d.m)); if ($('#b_type').value === 'maternel') $('#b_type').value = 'infantile'; },
+    bmarque: d => { $('#b_marque').value = d.m; document.querySelectorAll('#b_marques .chipb').forEach(c => c.classList.toggle('on', c.dataset.m === d.m)); if ($('#b_type').value === 'maternel') A.btype({ t: 'infantile' }); },
+    /* Lait maternel : pas de marque à choisir, le bloc disparaît. */
+    btype: d => { $('#b_type').value = d.t; document.querySelectorAll('#sheetIn [data-a=btype]').forEach(c => c.classList.toggle('on', c.dataset.t === d.t)); const m = $('#b_marques'); if (m) m.style.display = d.t === 'maternel' ? 'none' : ''; },
     transForm: () => transForm(),
     transSave: () => { const cap = v => v.trim().replace(/\s+/g, ' ').slice(0, 24), de = cap(val('t_de')), vers = cap(val('t_vers')), dd = val('t_d') || today; if (!de) return toast('Indique au moins le lait actuel.'); if (vers && vers.toLowerCase() === de.toLowerCase()) return toast('Le nouveau lait est le même que l\'actuel.'); S.set.laits = vers ? [de, vers] : [de]; S.set.transition = vers ? { de, vers, debut: dd > today ? today : dd } : null; if ($('#t_old').checked) for (const b of S.bottles) if (b.type !== 'maternel' && !b.marque) b.marque = de; closeSheet(); commit(vers ? 'Changement de lait noté : ' + de + ' vers ' + vers : 'Lait noté : ' + de); },
     transEnd: () => { const t = S.set.transition; if (!t) return; S.set.laits = [t.vers].concat((S.set.laits || []).filter(x => x !== t.vers && x !== t.de)); S.set.transition = null; commit('Transition terminée : ' + t.vers + ' devient le lait par défaut.'); },
