@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.13.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.13.1', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   window.SL_VERSION = VERSION;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let rev = 0; /* numéro de la dernière écriture connue sur le disque */
@@ -16,6 +16,7 @@
     all() { return new Promise(res => { const o = {}; if (!idb.db) return res(o); try { const q = idb.db.transaction('kv').objectStore('kv').openCursor(); q.onsuccess = e => { const c = e.target.result; if (c) { o[c.key] = c.value; c.continue(); } else res(o); }; q.onerror = () => res(o); } catch (e) { res(o); } }); }
   };
   function load() {
+    verGarde();
     try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; try { const brut = localStorage.getItem(KEY); if (brut && brut.length > 300) localStorage.setItem(KEY + '.casse', brut); } catch (x) {} }
     try { rev = Number(localStorage.getItem(KEY + '.rev')) || 0; } catch (e) {}
     /* Filet de sécurité : à la première ouverture de chaque jour, une copie des données telles qu'elles étaient est gardée sur le téléphone (aujourd'hui + la veille), avant que la synchronisation ne touche à quoi que ce soit. */
@@ -44,7 +45,27 @@
       S.growth.sort((a, b) => a.d < b.d ? -1 : 1);
     } catch (e) {}
   }
+  /* ----- Une seule version à la fois sur cet appareil. -----
+     Deux fenêtres de l'appli (onglet + appli installée, ou plusieurs onglets) partagent les mêmes données. Si l'une est restée sur une ancienne version,
+     elle ne connaît pas les nouveautés et les effacerait en enregistrant. Chaque fenêtre inscrit donc sa version ; une fenêtre plus ancienne que la version
+     inscrite n'écrit plus rien, n'envoie plus rien, et se recharge aussitôt pour passer à la nouvelle. */
+  const VKEY = KEY + '.ver'; let perime = false;
+  const vcmp = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
+  function verGarde() {
+    if (perime) return true;
+    try { const v = localStorage.getItem(VKEY); if (!v || !/^\d+\.\d+\.\d+$/.test(v) || vcmp(v, VERSION) < 0) { localStorage.setItem(VKEY, VERSION); return false; } if (vcmp(v, VERSION) === 0) return false; } catch (e) { return false; }
+    perime = true; window.SL_PERIME = true; verRecharge(); return true;
+  }
+  /* Rechargement de la fenêtre périmée, sans boucle : un essai par minute au plus ; entre deux essais elle reste en lecture seule. */
+  function verRecharge() {
+    let dernier = 0; try { dernier = Number(sessionStorage.getItem('sl.perime')) || 0; } catch (e) {}
+    const attente = 60000 - (Date.now() - dernier);
+    if (attente > 0) { try { toast('Mise à jour en cours : cette fenêtre se recharge dans un instant.'); } catch (e) {} try { navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {}); } catch (e) {} setTimeout(verRecharge, attente + 500); return; }
+    try { sessionStorage.setItem('sl.perime', String(Date.now())); } catch (e) {}
+    location.reload();
+  }
   function saveLocal() {
+    if (verGarde()) return false; /* fenêtre périmée : elle n'écrit plus */
     try {
       const dehors = Number(localStorage.getItem(KEY + '.rev')) || 0;
       if (dehors !== rev) fusion();
@@ -54,6 +75,7 @@
   }
   /* Une autre fenêtre de l'appli a enregistré quelque chose : cette fenêtre-ci reprend aussitôt les mêmes données (sinon elle écraserait tout au prochain enregistrement). */
   function adopte() {
+    if (verGarde()) return false;
     try {
       const dehors = Number(localStorage.getItem(KEY + '.rev')) || 0; if (dehors === rev) return false;
       const T = JSON.parse(localStorage.getItem(KEY)); if (!T || !T.set) return false;
@@ -979,7 +1001,7 @@
     } });
   window.addEventListener('error', e => journal(e.error || e.message, 'page'));
   window.addEventListener('unhandledrejection', e => journal(e, 'tâche de fond', true));
-  window.addEventListener('storage', e => { if (e.key === KEY + '.rev' && adopte()) { try { compute(); if (!sheetKind && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) render(); } catch (x) {} } });
+  window.addEventListener('storage', e => { if (e.key === VKEY) { verGarde(); return; } if (e.key === KEY + '.rev' && adopte()) { try { compute(); if (!sheetKind && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) render(); } catch (x) {} } });
 
   /* ---------- Démarrage ---------- */
   async function start() {
@@ -1008,6 +1030,9 @@
       const recharge = () => { if (!aRecharger || sheetKind || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return; aRecharger = false; location.reload(); };
       navigator.serviceWorker.addEventListener('controllerchange', () => { if (avait) { aRecharger = true; recharge(); } });
       setInterval(recharge, 2000);
+      /* Une seule version à la fois : le service worker demande sa version à chaque fenêtre et recharge celles qui sont restées en arrière (voir sw.js). */
+      navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'quelleVersion') { try { (e.source || navigator.serviceWorker.controller).postMessage({ type: 'maVersion', v: VERSION }); } catch (x) {} } });
+      navigator.serviceWorker.ready.then(reg => { try { const sw = navigator.serviceWorker.controller || reg.active; if (sw) sw.postMessage({ type: 'version', v: VERSION }); } catch (x) {} }).catch(() => {});
       navigator.serviceWorker.register('sw.js').then(reg => {
         const verif = () => { try { reg.update().catch(() => {}); } catch (e) {} try { const sw = navigator.serviceWorker.controller || reg.active; if (sw && navigator.onLine) sw.postMessage({ type: 'verifCache' }); } catch (e) {} };
         verif();

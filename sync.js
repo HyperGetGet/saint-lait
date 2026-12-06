@@ -75,6 +75,7 @@ function listen() {
   const depuis = new Date(complet ? 0 : Math.max(0, (S.sync.last || 0) - 2000));
   st.etat = 'connexion'; H.onStatus();
   unsub.push(onSnapshot(query(collection(db, 'sl', 'data', 'items'), where('s', '>', depuis)), { includeMetadataChanges: true }, snap => {
+    if (window.SL_PERIME) return;
     const S = H.getS(), docs = []; let mx = S.sync.last || 0;
     snap.docChanges().forEach(c => { if (c.type === 'removed' || c.doc.metadata.hasPendingWrites) return; const v = c.doc.data(), s = v.s && v.s.toMillis ? v.s.toMillis() : 0; docs.push({ id: c.doc.id, k: v.k, x: !!v.x, d: v.d, s }); mx = Math.max(mx, s); });
     const n = SL.syncApply(S, docs, S.sync.last || 0); S.sync.last = mx;
@@ -86,7 +87,7 @@ function listen() {
     ready(S); H.save(); H.onRemote(n); H.onStatus(); push();
   }, fail));
   unsub.push(onSnapshot(meta(), { includeMetadataChanges: true }, snap => {
-    if (snap.metadata.hasPendingWrites) return;
+    if (window.SL_PERIME || snap.metadata.hasPendingWrites) return;
     const S = H.getS(), m = snap.exists() ? snap.data().m : null;
     if (m) {
       /* Réglage par réglage : on prend ce qui est plus récent dans la base, on garde ce qui est plus récent ici. */
@@ -107,6 +108,7 @@ function listen() {
 /* On n'envoie rien avant d'avoir vu au moins une fois ce que contient la base : un téléphone neuf ne doit rien écraser. */
 function ready(S) { if (!S.sync.init && S.sync.itemsVus && S.sync.metaVu) { S.sync.init = true; H.save(); } }
 function push() {
+  if (window.SL_PERIME) return; /* fenêtre restée sur une ancienne version : elle n'envoie plus rien (voir app.js, verGarde) */
   const S = H && H.getS(); if (!S || !st.user || !S.sync.init || !db) return;
   if (busy) { again = true; return; } busy = true;
   try {
