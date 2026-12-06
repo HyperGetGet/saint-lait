@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.13.1', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.13.2', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   window.SL_VERSION = VERSION;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let rev = 0; /* numéro de la dernière écriture connue sur le disque */
@@ -508,6 +508,8 @@
     return o;
   }
   /* ----- Ce que Léo a bu, jour par jour, comparé à la veille ----- */
+  /* « aujourd'hui », « hier » ou « le lun. 7 déc. » : pour finir une phrase. */
+  function leJour(d) { return d === today ? 'aujourd\'hui' : d === SL.addDays(today, -1) ? 'hier' : 'le ' + fmtDate(d); }
   function jourNom(d) { return d === today ? 'Aujourd\'hui' : d === SL.addDays(today, -1) ? 'Hier' : fmtDate(d); }
   function difChip(df, partiel) { if (df == null) return ''; const t = df > 0 ? '▲ +' + df + ' ml' : df < 0 ? '▼ ' + String(df).replace('-', '−') + ' ml' : '= pareil'; return '<span class="dif ' + (df > 0 ? 'up' : df < 0 ? 'down' : 'eq') + '" title="' + (partiel ? 'par rapport à hier à la même heure' : 'par rapport à la veille') + '">' + t + '</span>'; }
   function bibDetail(j) {
@@ -550,7 +552,7 @@
     if (!window.SLR) return ''; const L = S.repas || [], B = esc(S.set.bebe);
     if (!L.length) return accueil ? '' : '<div class="card"><div class="row"><div class="grow"><h2>Repas de ' + B + '</h2><div class="s sb mut">Chaque cuillère compte : notez ce qu\'il goûte, la quantité, s\'il a aimé. L\'appli tient la liste de ce qui reste à découvrir.</div></div><button class="btn pri" data-a="repasForm">Noter</button></div><button class="btn" data-a="go" data-v="repas">Aliments, recettes et repères</button></div>';
     const jr = SLR.jour(S, today), g = SLR.gouts(S), nb = Object.keys(g).filter(id => (SLR.par(id) || {}).f !== 'mg').length;
-    let o = '<div class="card"><div class="row"><div class="grow"><h2>Repas de ' + B + '</h2><div class="xs sb mut">' + nb + ' aliment' + (nb > 1 ? 's' : '') + ' goûté' + (nb > 1 ? 's' : '') + ' depuis le ' + fmtDate(SLR.debut(S)) + '</div></div><button class="btn pri" data-a="repasForm">Noter</button></div>';
+    let o = '<div class="card"><div class="row"><div class="grow"><h2>Repas de ' + B + '</h2><div class="xs sb mut">' + nb + ' aliment' + (nb > 1 ? 's' : '') + ' goûté' + (nb > 1 ? 's' : '') + ' depuis ' + leJour(SLR.debut(S)) + '</div></div><button class="btn pri" data-a="repasForm">Noter</button></div>';
     o += '<div class="s sb mut">Aujourd\'hui</div>' + (jr.length ? jr.map(r => rpLigne(r, true)).join('') : '<div class="s sb mut">Rien de noté pour l\'instant.</div>');
     if (!accueil) { const jours = [...new Set(L.map(r => r.d).filter(d => d < today))].sort().reverse().slice(0, 3);
       for (const d of jours) o += '<div class="s sb mut" style="margin-top:6px">' + jourNom(d) + '</div>' + SLR.jour(S, d).map(r => rpLigne(r, true)).join(''); }
@@ -576,12 +578,12 @@
       o += P.map(p => { const pc = Math.round(100 * p.faits / p.total);
         return '<div class="card"><div class="row"><h2 class="grow">' + p.ic + ' ' + esc(p.nom) + '</h2><span class="s b">' + p.faits + ' / ' + p.total + '</span></div><div class="bar"><i style="width:' + pc + '%"></i></div>' +
           '<div class="row" style="flex-wrap:wrap;gap:6px">' + p.liste.map(a => { const z = a.g, ac = z && ACC.find(k => k[0] === z.acc);
-            return '<button class="chipb' + (z ? ' on' : '') + '" data-a="repasForm" data-al="' + esc(a.id) + '" title="' + (z ? 'Goûté ' + z.n + ' fois, la dernière le ' + fmtDate(z.dernier) : 'Pas encore goûté') + '">' + (z ? '✓ ' : '') + esc(a.nom) + (z && z.n > 1 ? ' ×' + z.n : '') + (ac ? ' ' + ac[1] : '') + (z && z.react ? ' ⚠' : '') + '</button>'; }).join('') + '</div></div>'; }).join('');
+            return '<button class="chipb' + (z ? ' on' : '') + '" data-a="repasForm" data-al="' + esc(a.id) + '" title="' + (z ? 'Goûté ' + z.n + ' fois, la dernière ' + leJour(z.dernier) : 'Pas encore goûté') + '">' + (z ? '✓ ' : '') + esc(a.nom) + (z && z.n > 1 ? ' ×' + z.n : '') + (ac ? ' ' + ac[1] : '') + (z && z.react ? ' ⚠' : '') + '</button>'; }).join('') + '</div></div>'; }).join('');
       return o + '<div class="xs sb mut">✓ déjà goûté · ×3 nombre de fois · ⚠ une réaction a été notée.</div>';
     }
     if (tab === 'allergenes') {
       o += '<div class="card"><div class="s sb">Les aliments qui peuvent donner des allergies (œuf, arachide, gluten, poisson, fruits à coque…) se proposent dès le début de la diversification, entre 4 et 6 mois, comme les autres. Les introduire tôt aide à prévenir les allergies. Une fois introduits, on continue à en donner régulièrement.</div><div class="xs sb mut">Si votre bébé a un eczéma sévère ou a déjà fait une réaction allergique, demandez d\'abord l\'avis de votre médecin.</div></div>';
-      o += '<div class="card">' + SLR.allergenes(S).map(a => '<div class="li"><span class="grow"><span class="b">' + esc(a.nom) + '</span><br><span class="xs sb mut">' + (a.n ? 'Goûté ' + a.n + ' fois, la dernière le ' + fmtDate(a.dernier) + (a.dernier < SL.addDays(today, -7) ? ' · à reproposer' : '') : 'Pas encore goûté') + '</span></span>' + (a.react ? '<span class="dif down">réaction notée</span>' : a.n ? '<span class="dif up">✓</span>' : '<button class="btn ghost s" data-a="repasForm" data-al="' + a.al[0] + '">Noter</button>') + '</div>').join('') + '</div>';
+      o += '<div class="card">' + SLR.allergenes(S).map(a => '<div class="li"><span class="grow"><span class="b">' + esc(a.nom) + '</span><br><span class="xs sb mut">' + (a.n ? 'Goûté ' + a.n + ' fois, la dernière ' + leJour(a.dernier) + (a.dernier < SL.addDays(today, -7) ? ' · à reproposer' : '') : 'Pas encore goûté') + '</span></span>' + (a.react ? '<span class="dif down">réaction notée</span>' : a.n ? '<span class="dif up">✓</span>' : '<button class="btn ghost s" data-a="repasForm" data-al="' + a.al[0] + '">Noter</button>') + '</div>').join('') + '</div>';
       return o + '<div class="card warm"><div class="b">Une réaction ?</div><div class="s sb">Gonflement des lèvres ou du visage, gêne pour respirer, toux brutale, malaise, pâleur : <b>appelez le 15 (ou le 112) tout de suite</b>. Rougeurs légères autour de la bouche, boutons, vomissement ou diarrhée : arrêtez cet aliment et parlez-en à votre médecin avant de le redonner.</div><button class="btn inv" data-a="fiche" data-id="repas">Lire la fiche</button></div>';
     }
     if (tab === 'recettes') {
