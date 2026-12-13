@@ -1,3 +1,4 @@
+// Le Saint Lait 1.18.0
 /* Le Saint Lait — fonctionnement hors ligne. Changer VERSION à chaque mise à jour. */
 const VERSION = 'saint-lait-1.18.0';
 const FILES = ['./', 'index.html', 'config.js', 'core.js', 'scene.js', 'oms.js', 'bible.js', 'eveil.js', 'repas.js', 'sante.js', 'app.js', 'sync.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
