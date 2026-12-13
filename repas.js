@@ -108,5 +108,54 @@
   R.nouveaux = (S, rep) => (rep.al || []).filter(id => !(S.repas || []).some(r => r.id !== rep.id && (r.d + r.t) < (rep.d + rep.t) && (r.al || []).includes(id)));
   R.qteTxt = r => r.q == null ? '' : r.u === 'g' ? r.q + ' g' : r.u === 'pot' ? (r.q === 1 ? '1 pot' : r.q === 0.5 ? '½ pot' : r.q + ' pots') : r.q + ' c. à café';
 
+  /* ---------- Courses et préparation sans gâchis ----------
+     Quantité à acheter pour un aliment : de quoi faire une petite fournée de cubes (1 cube de bac à glaçons ≈ 1 cuillère à soupe ≈ 15 g).
+     Au début bébé mange quelques cuillères à café : un cube par repas suffit, et une petite fournée couvre 2 semaines de découverte. */
+  R.ACHAT = {
+    carotte: ['2 carottes', 8], courgette: ['1 petite courgette', 10], haricot_vert: ['150 g de haricots verts extra-fins (surgelés, c\'est parfait)', 8], petits_pois: ['1 petit sachet de petits pois surgelés', 8],
+    potiron: ['1 tranche de potiron ou ½ butternut', 12], patate_douce: ['1 patate douce', 10], brocoli: ['1 petit brocoli (ou fleurettes surgelées)', 8], chou_fleur: ['¼ de chou-fleur (ou fleurettes surgelées)', 8],
+    poireau: ['1 poireau (le blanc)', 6], panais: ['1 panais', 6], epinard: ['150 g d\'épinards surgelés en branches, sans crème', 8], betterave: ['1 betterave cuite sous vide', 6],
+    fenouil: ['1 petit fenouil', 8], aubergine: ['½ aubergine', 6], tomate: ['2 tomates', 6], navet: ['1 navet', 6], celeri: ['1 petit morceau de céleri-rave', 6], artichaut: ['fonds d\'artichaut surgelés', 6],
+    pomme: ['2 pommes douces', 10], poire: ['2 poires bien mûres', 10], banane: ['1 banane (crue, écrasée au moment)', 0], peche: ['2 pêches (ou surgelées, ou compote sans sucre ajouté)', 8], abricot: ['4 abricots (ou surgelés)', 8],
+    prune: ['4 prunes', 6], mangue: ['1 petite mangue (ou surgelée en dés)', 8], fraise: ['1 barquette de fraises (ou surgelées)', 8], framboise: ['1 sachet de framboises surgelées', 6], myrtille: ['1 sachet de myrtilles surgelées', 6],
+    melon: ['¼ de melon (cru, écrasé au moment)', 0], kiwi: ['1 kiwi (cru, écrasé au moment)', 0], orange: ['1 orange (quelques quartiers pelés à vif)', 0], coing: ['1 coing', 8],
+    pomme_de_terre: ['2 pommes de terre', 8], riz: ['Riz (déjà au placard)', 6], cereales: ['1 boîte de céréales infantiles', 0], semoule: ['Semoule fine (déjà au placard)', 0], pates: ['Petites pâtes (vermicelles)', 0], pain: ['Du pain', 0],
+    quinoa: ['Un peu de quinoa', 6], polenta: ['Polenta précuite', 0], lentilles: ['Lentilles corail', 8], pois_chiches: ['1 petite boîte de pois chiches', 8],
+    poulet: ['1 escalope de poulet ou de dinde', 10], boeuf: ['1 petit steak (haché pur bœuf 5 %)', 10], veau: ['1 petite escalope de veau', 10], porc: ['1 tranche de jambon blanc découenné', 0], agneau: ['1 petite tranche de gigot', 8],
+    poisson_maigre: ['1 pavé de cabillaud surgelé, nature', 10], poisson_gras: ['1 pavé de saumon surgelé, nature', 10], oeuf: ['Des œufs (déjà au frigo)', 0],
+    yaourt: ['Yaourts nature au lait entier', 0], fromage_blanc: ['Fromage blanc nature au lait entier', 0], fromage: ['Comté ou emmental râpé', 0],
+    huile_colza: ['1 bouteille d\'huile de colza', 0], huile_noix: ['1 petite bouteille d\'huile de noix', 0], huile_olive: ['Huile d\'olive (déjà au placard)', 0], beurre: ['Beurre (déjà au frigo)', 0],
+    arachide: ['1 pot de purée de cacahuète 100 % (sans sel ni sucre)', 0], fruits_coque: ['1 sachet de poudre d\'amande', 0], sesame: ['1 pot de purée de sésame (tahin)', 0]
+  };
+  R.MATERIEL = [['bac', 'Bacs à glaçons en silicone avec couvercle (portions de 15 g)'], ['sachets', 'Sachets de congélation et un feutre pour noter nom et date']];
+  /* Lundi de la semaine : la liste change chaque semaine. */
+  R.semaine = d => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
+  /* Liste de la semaine : quelques aliments jamais goûtés (une nouveauté tous les 2 à 3 jours), légumes d'abord, puis fruits, puis le reste ;
+     plus de quoi refaire ce qu'il a aimé, et le petit matériel si la diversification commence. « tour » permet de demander une autre sélection. */
+  R.courses = (S, d, mois, tour) => {
+    const g = R.gouts(S), sem = R.semaine(d), n = 4;
+    const fams = mois < 6 ? ['leg', 'fru', 'leg', 'fru', 'fec'] : ['leg', 'fru', 'pro', 'leg', 'fec', 'pro'];
+    /* Ordre du catalogue (les plus simples d'abord) ; « Autre sélection » décale d'un cran dans chaque famille. */
+    const parFam = f => fams.filter(x => x === f).length;
+    const pool = {}; for (const f of new Set(fams)) { const l = R.AL.filter(a => a.f === f && !g[a.id] && R.ACHAT[a.id]), dec = l.length ? ((tour || 0) * parFam(f)) % l.length : 0; pool[f] = l.slice(dec).concat(l.slice(0, dec)); }
+    const nouveaux = []; for (let k = 0; nouveaux.length < n && k < 30; k++) { const l = pool[fams[k % fams.length]]; if (l && l.length) nouveaux.push(l.shift()); }
+    const aimes = Object.keys(g).filter(id => g[id].acc === 1 && R.ACHAT[id] && R.ACHAT[id][1] > 0).sort((a, b) => g[a].dernier < g[b].dernier ? 1 : -1).slice(0, 3);
+    const base = []; if (!g.huile_colza && !g.huile_noix && !g.huile_olive) base.push('huile_colza');
+    const mk = (id, t) => ({ id, t, nom: R.nom(id), achat: (R.ACHAT[id] || [R.nom(id), 0])[0], cubes: (R.ACHAT[id] || [0, 0])[1] });
+    return { sem, nouveaux: nouveaux.map(a => mk(a.id, 'nouveau')), aimes: aimes.map(id => mk(id, 'aime')), base: base.map(id => mk(id, 'base')), materiel: (S.repas || []).length < 6 && !(S.congel || []).length ? R.MATERIEL : [] };
+  };
+  /* Congélateur : chaque fournée garde son nom, son nombre de cubes et sa date. Conservation environ 2 mois. */
+  R.CONGEL_J = 60;
+  R.stock = (S, d) => (S.congel || []).filter(c => c.n > 0).map(c => { const lim = (() => { const x = new Date(c.d + 'T12:00:00'); x.setDate(x.getDate() + R.CONGEL_J); return x.toISOString().slice(0, 10); })(), reste = Math.round((new Date(lim + 'T12:00:00') - new Date(d + 'T12:00:00')) / 864e5);
+    return Object.assign({ lim, reste, etat: reste < 0 ? 'perime' : reste <= 10 ? 'vite' : 'ok' }, c); }).sort((a, b) => a.lim < b.lim ? -1 : 1);
+  R.SANS_GACHIS = [
+    'Une fournée = un seul aliment, cuit à la vapeur sans sel, mixé finement. Pas d\'huile avant de congeler : elle s\'ajoute au moment de servir.',
+    'Versez la purée tiède dans un bac à glaçons : 1 cube ≈ 1 cuillère à soupe ≈ 15 g. À son âge, 1 cube par repas suffit largement.',
+    'Congelez dès que c\'est froid. Le lendemain, démoulez les cubes dans un sachet marqué du nom et de la date, et notez la fournée ici : l\'appli vous dira quoi utiliser en premier.',
+    'La veille au soir, un cube au réfrigérateur ; il se mange dans les 48 h. On ne recongèle jamais un cube décongelé.',
+    'Petit pot entamé : prenez la portion dans un bol avec une cuillère propre, jamais directement dans le pot, et gardez le reste 48 h au réfrigérateur.',
+    'Mélanges : une fois deux aliments goûtés séparément, on mélange simplement deux cubes (carotte + pomme de terre…), sans refaire de fournée.'
+  ];
+
   if (typeof module !== 'undefined') module.exports = R; else window.SLR = R;
 })();

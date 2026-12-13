@@ -24,7 +24,7 @@
   ];
 
   SL.defaults = today => ({
-    v: 1, start: today, etape: 1, pumps: [], feeds: [], water: [], growth: [], bottles: [], alcool: [], eveil: [], repas: [], daySplit: {},
+    v: 1, start: today, etape: 1, pumps: [], feeds: [], water: [], growth: [], bottles: [], alcool: [], eveil: [], repas: [], congel: [], daySplit: {},
     checks: {}, badges: {}, ideas: [], pieces: null, chrono: null, seen: {}, profil: 'maman', sync: { last: 0, h: {}, init: false, mh: null },
     set: {
       prenom: '', papa: '', laits: [], transition: null, bebe: 'Bébé', naissance: today, coucher: '20:30', lever: '07:00', rappelDodo: true, poids: 70, reduction: false, marge: 15, gourde: 750, verre: 250, gorgee: 20,
@@ -257,7 +257,8 @@
   SL.bibJour = (S, d, jusqua) => {
     const l = S.bottles.filter(x => x.d === d && (!jusqua || x.t <= jusqua)).sort((a, b) => a.t < b.t ? -1 : 1), o = { d, liste: l, ml: 0, n: l.length, mat: 0, matN: 0, inf: 0, infN: 0, marques: {} };
     for (const b of l) { const ml = b.ml || 0; o.ml += ml; if (b.type === 'maternel') { o.mat += ml; o.matN++; } else { o.inf += ml; o.infN++; const m = b.marque || 'Lait infantile'; o.marques[m] = o.marques[m] || { ml: 0, n: 0 }; o.marques[m].ml += ml; o.marques[m].n++; } }
-    o.tetees = (S.feeds || []).filter(f => f.d === d && !f.refus).length; return o;
+    o.tetees = (S.feeds || []).filter(f => f.d === d && !f.refus).length;
+    const P = SL.prises({ bottles: S.bottles.filter(x => !jusqua || x.d !== d || x.t <= jusqua), feeds: [] }, SL.addDays(d, -1), d).filter(g => g.d === d); o.prises = P.length; o.comp = P.reduce((s, g) => s + g.comp, 0); return o;
   };
   /* Les jours récents, du plus récent au plus ancien, chacun comparé à la veille (aujourd'hui : comparé à hier à la même heure). */
   SL.bibJournal = (S, today, hm, nb) => {
@@ -273,13 +274,109 @@
   /* Sur les jours complets (hier et avant) : quantité moyenne par biberon et par jour, pour chaque moment de la journée. */
   SL.bibMoments = (S, today, nbJours) => {
     const jours = []; for (let i = 1; i <= nbJours; i++) { const d = SL.addDays(today, -i); if (S.bottles.some(b => b.d === d)) jours.push(d); }
-    const set = new Set(jours), l = S.bottles.filter(b => set.has(b.d)), nj = jours.length || 1;
+    /* Un biberon et son complément comptent pour un seul biberon (voir SL.prises). */
+    const set = new Set(jours), l = SL.prises({ bottles: S.bottles, feeds: [] }, SL.addDays(today, -nbJours - 1), today).filter(g => set.has(g.d)).map(g => ({ d: g.d, t: g.t, ml: g.ml })), nj = jours.length || 1;
     const cr = SL.CRENEAUX_BIB.map(([a, z, nom]) => { const x = l.filter(b => b.t >= a && b.t < z), ml = x.reduce((s, b) => s + (b.ml || 0), 0); return { a, z, nom, n: x.length, ml, parBib: x.length ? Math.round(ml / x.length) : null, parJour: Math.round(ml / nj), bibJour: x.length / nj }; });
     let best = null; cr.forEach(c => { if (c.parBib != null && c.n >= 2 && (!best || c.parBib > best.parBib)) best = c; });
     const tot = l.reduce((s, b) => s + (b.ml || 0), 0), tri = l.slice().sort((a, b) => (a.d + a.t) < (b.d + b.t) ? -1 : 1);
     let ecarts = []; for (let i = 1; i < tri.length; i++) { const m = (SL.parse(tri[i].d) - SL.parse(tri[i - 1].d)) / 60000 + SL.min(tri[i].t) - SL.min(tri[i - 1].t); if (m > 0 && m < 12 * 60) ecarts.push(m); }
     return { jours: jours.length, creneaux: cr, best, parJour: jours.length ? Math.round(tot / jours.length) : null, parBib: l.length ? Math.round(tot / l.length) : null, bibParJour: jours.length ? l.length / jours.length : null, ecart: ecarts.length ? Math.round(ecarts.reduce((s, m) => s + m, 0) / ecarts.length) : null };
   };
+  /* ---------- Prises de lait : un biberon + son complément = un seul repas ----------
+     L'heure notée est celle de la fin du biberon. Un biberon (ou une tétée) noté moins de SL.COMP_MIN minutes après le précédent est son complément :
+     il s'ajoute au même repas. Le choix peut être forcé à la main : comp = 1 (complément) ou comp = 0 (vrai nouveau repas). */
+  SL.COMP_MIN = 45;
+  const absMin = (d, t) => SL.diffDays('2026-01-01', d) * 1440 + SL.min(t);
+  SL.prises = (S, de, a) => {
+    const l = S.bottles.filter(b => b.d >= de && b.d <= a).map(b => ({ k: 'b', x: b, m: absMin(b.d, b.t), ml: b.ml || 0, comp: b.comp }))
+      .concat((S.feeds || []).filter(f => !f.refus && f.d >= de && f.d <= a).map(f => ({ k: 'f', x: f, m: absMin(f.d, f.t), ml: 0, comp: f.comp }))).sort((p, q) => p.m - q.m);
+    const out = []; for (const e of l) { const g = out[out.length - 1], colle = g && e.comp !== 0 && (e.comp === 1 || e.m - g.fin <= SL.COMP_MIN);
+      if (colle) { g.fin = e.m; g.ml += e.ml; g.items.push(e); g.comp++; } else out.push({ d: e.x.d, t: e.x.t, debut: e.m, fin: e.m, ml: e.ml, items: [e], comp: 0 }); }
+    out.forEach(g => { const z = g.items[g.items.length - 1].x; g.dFin = z.d; g.tFin = z.t; g.lait = g.items.some(e => e.k === 'b'); g.tetee = g.items.some(e => e.k === 'f'); });
+    return out;
+  };
+  /* Complément automatique au moment de noter un biberon : renvoie la prise précédente à laquelle il s'ajoute, ou null. */
+  SL.compDe = (S, d, t, sauf) => { const m = absMin(d, t), P = SL.prises({ bottles: S.bottles.filter(b => b.id !== sauf && absMin(b.d, b.t) <= m), feeds: (S.feeds || []).filter(f => absMin(f.d, f.t) <= m) }, SL.addDays(d, -1), d);
+    const g = P[P.length - 1]; return g && m - g.fin >= 0 && m - g.fin <= SL.COMP_MIN ? g : null; };
+  /* Dernier repas de bébé : biberon, tétée ou repas à la cuillère, le plus récent (heure de fin notée). */
+  SL.dernierRepas = (S, today, hm) => {
+    const now = absMin(today, hm), c = [];
+    S.bottles.forEach(b => c.push({ k: 'b', d: b.d, t: b.t, x: b })); (S.feeds || []).filter(f => !f.refus).forEach(f => c.push({ k: 'f', d: f.d, t: f.t, x: f })); (S.repas || []).forEach(r => c.push({ k: 'r', d: r.d, t: r.t, x: r }));
+    const l = c.map(e => Object.assign(e, { m: absMin(e.d, e.t) })).filter(e => e.m <= now + 5).sort((p, q) => q.m - p.m); if (!l.length) return null;
+    const e = l[0]; let ml = e.k === 'b' ? e.x.ml || 0 : 0;
+    if (e.k === 'b') { const P = SL.prises({ bottles: S.bottles, feeds: S.feeds }, SL.addDays(e.d, -1), e.d), g = P.find(p => p.items.some(i => i.x === e.x)); if (g) ml = g.ml; }
+    return { k: e.k, d: e.d, t: e.t, x: e.x, ml, depuis: Math.max(0, now - e.m) };
+  };
+  /* Rythme sur 7 jours complets (hier et les 6 jours d'avant), comparé aux 7 jours précédents. */
+  SL.rythmeSemaine = (S, fin, set, debut) => {
+    const deb = debut || SL.addDays(fin, -6), P = SL.prises(S, SL.addDays(deb, -1), fin), jours = new Set(S.bottles.filter(b => b.d >= deb && b.d <= fin).map(b => b.d).concat((S.feeds || []).filter(f => f.d >= deb && f.d <= fin).map(f => f.d)));
+    const nj = jours.size; if (!nj) return { nj: 0 };
+    const mine = P.filter(g => g.d >= deb && g.d <= fin && jours.has(g.d)), ml = S.bottles.filter(b => b.d >= deb && b.d <= fin).reduce((s, b) => s + (b.ml || 0), 0);
+    const lev = SL.min((set && set.lever) || '07:00'), cou = SL.min((set && set.coucher) || '20:30'), jourM = g => { const m = SL.min(g.t); return m >= lev - 60 && m <= cou + 60; };
+    const ecarts = [], nuits = {};
+    for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i]; if (b.d < deb || b.d > fin || !jours.has(b.d)) continue; const e = b.debut - a.fin; if (e <= 0) continue;
+      if (a.d === b.d && jourM(a) && jourM(b) && e <= 6 * 60) ecarts.push(e); else if (e >= 3 * 60 && e <= 16 * 60 && SL.min(b.t) < lev + 4 * 60) nuits[b.d] = Math.max(nuits[b.d] || 0, e); }
+    const avg = l => l.length ? Math.round(l.reduce((s, x) => s + x, 0) / l.length) : null, laits = mine.filter(g => g.lait && g.ml > 0);
+    return { nj, deb, fin, prisesJour: mine.length / nj, mlJour: Math.round(ml / nj), mlPrise: laits.length ? Math.round(laits.reduce((s, g) => s + g.ml, 0) / laits.length) : null,
+      ecart: avg(ecarts), nuit: avg(Object.values(nuits)), comp: mine.reduce((s, g) => s + g.comp, 0), biberons: S.bottles.filter(b => b.d >= deb && b.d <= fin).length, mat: S.bottles.filter(b => b.d >= deb && b.d <= fin && b.type === 'maternel').reduce((x, b) => x + (b.ml || 0), 0), mlTot: ml };
+  };
+  SL.rythme = (S, today) => { const a = SL.rythmeSemaine(S, SL.addDays(today, -1), S.set), b = SL.rythmeSemaine(S, SL.addDays(today, -8), S.set); return { cette: a, avant: b }; };
+  /* Repères de lait selon l'âge (en mois révolus). Sources : mpedia/AFPA (sante.fr), guides PMI départementaux (Paris, Alsace). Indicatifs : chaque bébé régule son appétit. */
+  SL.REPERES_LAIT = [
+    [0, 1, 6, 8, 60, 120, null, null], [1, 2, 5, 6, 120, 150, null, null], [2, 3, 5, 5, 150, 180, null, null], [3, 4, 4, 5, 180, 210, null, null],
+    [4, 6, 4, 5, 180, 210, 600, 800], [6, 12, 3, 4, 180, 240, 500, 800]];
+  SL.repereLait = (S, today) => {
+    const mois = SL.diffDays(S.set.naissance, today) / 30.4375, r = SL.REPERES_LAIT.find(x => mois >= x[0] && mois < x[1]); if (!r) return null;
+    const poids = (S.growth || []).filter(g => g.kg).slice(-1)[0], appert = poids ? [Math.round(poids.kg * 100 + 200), Math.round(poids.kg * 100 + 250)] : null;
+    const jour = r[6] ? [r[6], r[7]] : appert; return { mois: Math.floor(mois), prises: [r[2], r[3]], parPrise: [r[4], r[5]], jour, appert, poids };
+  };
+  /* Où se situe le dernier poids sur les repères OMS (3e percentile, médiane, 97e). */
+  SL.poidsOMS = (S, OMS) => {
+    const p = (S.growth || []).filter(g => g.kg).slice(-1)[0]; if (!p || !OMS || !S.set.naissance) return null;
+    const am = SL.diffDays(S.set.naissance, p.d) / 30.4375, i = Math.min(23, Math.floor(am)), f = am - i, ref = [0, 1, 2].map(k => OMS.kg[i][k] + (OMS.kg[i + 1][k] - OMS.kg[i][k]) * f);
+    const pos = p.kg < ref[0] ? 'bas' : p.kg > ref[2] ? 'haut' : Math.abs(p.kg - ref[1]) <= (ref[2] - ref[0]) * 0.1 ? 'mediane' : p.kg < ref[1] ? 'sous' : 'dessus';
+    return { kg: p.kg, d: p.d, ref, pos };
+  };
+  /* ---------- Prise de poids : repères (g par jour) ----------
+     mpedia/AFPA : 25 à 30 g par jour les 2 premiers mois, puis 20 g par jour jusqu'à 4 mois. Ensuite : vitesses de croissance OMS 2006 (médianes, environ 13 à 20 g/j de 3 à 6 mois, 7 à 13 g/j de 6 à 12 mois).
+     Ce sont des moyennes : certains jours il ne prend rien, d'autres beaucoup. On juge sur au moins une semaine. */
+  SL.gainRepere = mois => mois < 2 ? [25, 30] : mois < 4 ? [20, 20] : mois < 6 ? [13, 20] : mois < 12 ? [7, 13] : null;
+  /* Gain de poids entre la mesure la plus proche avant (ou au début de) la période et la dernière mesure de la période. */
+  SL.gainPoids = (S, deb, fin) => {
+    const G = (S.growth || []).filter(g => g.kg).sort((a, b) => a.d < b.d ? -1 : 1), b = G.filter(g => g.d <= fin).slice(-1)[0]; if (!b) return null;
+    const a = G.filter(g => g.d <= deb).slice(-1)[0] || G.filter(g => g.d < b.d)[0]; if (!a || a === b) return { dernier: b };
+    const j = SL.diffDays(a.d, b.d); if (j < 7) return { dernier: b };
+    const mois = SL.diffDays(S.set.naissance, b.d) / 30.4375; return { dernier: b, avant: a, jours: j, gJour: Math.round((b.kg - a.kg) * 1000 / j), rep: SL.gainRepere(mois) };
+  };
+  /* ---------- Récap d'une période (semaine ou mois) ----------
+     Tout ce qui a été noté sur Léo, comparé à la période précédente de même durée et aux repères de son âge. Les « points à surveiller » sont des règles simples tirées des recommandations ;
+     ils invitent à en parler au médecin, ils ne posent aucun diagnostic. */
+  SL.recap = (S, deb, fin, OMS, nom) => {
+    nom = nom || (x => x);
+    const nj = SL.diffDays(deb, fin) + 1, prevFin = SL.addDays(deb, -1), prevDeb = SL.addDays(deb, -nj);
+    const L = SL.rythmeSemaine(S, fin, S.set, deb), Lp = SL.rythmeSemaine(S, prevFin, S.set, prevDeb), age = SL.diffDays(S.set.naissance, fin) / 30.4375;
+    const rep = SL.repereLait(S, fin), R = (S.repas || []).filter(r => r.d >= deb && r.d <= fin), avant = new Set();
+    (S.repas || []).filter(r => r.d < deb).forEach(r => (r.al || []).forEach(id => avant.add(id)));
+    const nouveaux = []; R.slice().sort((a, b) => (a.d + a.t) < (b.d + b.t) ? -1 : 1).forEach(r => (r.al || []).forEach(id => { if (!avant.has(id)) { avant.add(id); nouveaux.push(id); } }));
+    const reactions = R.filter(r => (r.react || []).length).map(r => ({ d: r.d, al: r.al, react: r.react }));
+    const gp = SL.gainPoids(S, deb, fin), P = OMS ? SL.poidsOMS({ growth: (S.growth || []).filter(g => g.d <= fin), set: S.set }, OMS) : null;
+    const mesures = (S.growth || []).filter(g => g.d >= deb && g.d <= fin), ev = (S.eveil || []).filter(e => e.d >= deb && e.d <= fin);
+    const alertes = [], bien = [];
+    if (P && P.pos === 'bas') alertes.push('Le poids est sous les repères OMS : à montrer au médecin.');
+    else if (P && P.pos === 'haut') alertes.push('Le poids est au-dessus des repères OMS : à regarder avec le médecin.');
+    else if (P) bien.push('Poids dans les repères OMS.');
+    if (gp && gp.gJour != null && gp.rep) { if (gp.gJour < gp.rep[0] * 0.6) alertes.push('Prise de poids plus lente que le repère (' + gp.gJour + ' g par jour, repère ' + (gp.rep[0] === gp.rep[1] ? 'environ ' + gp.rep[0] : gp.rep[0] + ' à ' + gp.rep[1]) + ' g) : à signaler au médecin, surtout s\'il boit moins.'); else bien.push('Prise de poids régulière.'); }
+    if (rep && rep.jour && L.nj >= 3 && L.mlJour < rep.jour[0] * 0.85 && !(gp && gp.gJour != null && gp.rep && gp.gJour >= gp.rep[0])) alertes.push('Il a bu moins de lait que le repère (' + L.mlJour + ' ml par jour) : à surveiller avec sa courbe de poids.');
+    else if (rep && rep.jour && L.nj >= 3) bien.push('Quantité de lait cohérente pour son âge.');
+    if (reactions.length) alertes.push('Réaction notée après un repas (' + reactions.map(r => r.al.map(nom).join(', ')).join(' ; ') + ') : à signaler au médecin avant de redonner cet aliment.');
+    if (age >= 6 && !(S.repas || []).length) alertes.push('La diversification est recommandée avant 6 mois révolus : à démarrer, avec l\'avis du médecin.');
+    if (age >= 6 && L.nj >= 3 && L.mlJour < 500) alertes.push('Après 6 mois, il faut au moins 500 ml de lait (ou équivalents laitiers) par jour.');
+    return { deb, fin, nj, age, lait: L, laitAvant: Lp, repere: rep, repas: R.length, joursRepas: new Set(R.map(r => r.d)).size, nouveaux, reactions, poids: gp, oms: P, mesures, eveil: ev.length, eveilJours: new Set(ev.map(e => e.d)).size, routines: ev.filter(e => e.act === 'routine').length, alertes, bien };
+  };
+  /* Semaine du lundi au dimanche ; mois de mois-anniversaire à mois-anniversaire. */
+  SL.semaineDe = d => { const x = SL.parse(d), k = (x.getDay() + 6) % 7, deb = SL.addDays(d, -k); return [deb, SL.addDays(deb, 6)]; };
+  SL.moisAnniv = (naissance, n) => { const b = SL.parse(naissance), y = b.getFullYear(), m = b.getMonth() + n, fin = new Date(y, m + 1, 0).getDate(), x = new Date(y, m, Math.min(b.getDate(), fin)); return SL.ymd(x); };
+  SL.moisPeriode = (naissance, n) => [SL.moisAnniv(naissance, n - 1), SL.addDays(SL.moisAnniv(naissance, n), -1)];
   /* ---------- Humeur après les tirages ---------- */
   SL.HUMEURS = [[1, '😣', 'Très dur'], [2, '😕', 'Pas facile'], [3, '😐', 'Bof'], [4, '🙂', 'Bien'], [5, '😄', 'Super']];
   SL.RESSENTIS = ['Sereine', 'Fière', 'Fatiguée', 'Stressée', 'Découragée', 'Douleur', 'Pressée', 'Émue'];
@@ -435,8 +532,8 @@
   };
 
   /* ---------- Synchronisation entre téléphones (calculs purs, testables sans réseau) ---------- */
-  SL.KINDS = { p: 'pumps', f: 'feeds', w: 'water', g: 'growth', b: 'bottles', i: 'ideas', a: 'alcool', e: 'eveil', r: 'repas' };
-  SL.SHARED = ['prenom', 'papa', 'laits', 'transition', 'bebe', 'naissance', 'poids', 'reduction', 'marge', 'gourde', 'verre', 'gorgee', 'creneaux', 'tiragesReq', 'eauPct', 'dureeCible', 'premierAvant', 'coucher', 'lever', 'rappelDodo'];
+  SL.KINDS = { p: 'pumps', f: 'feeds', w: 'water', g: 'growth', b: 'bottles', i: 'ideas', a: 'alcool', e: 'eveil', r: 'repas', c: 'congel' };
+  SL.SHARED = ['prenom', 'papa', 'laits', 'transition', 'bebe', 'naissance', 'poids', 'reduction', 'marge', 'gourde', 'verre', 'gorgee', 'creneaux', 'tiragesReq', 'eauPct', 'dureeCible', 'premierAvant', 'coucher', 'lever', 'rappelDodo', 'rpCourses'];
   SL.hash = o => { const s = typeof o === 'string' ? o : JSON.stringify(o, Object.keys(o).sort()); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
   const clean = r => { const o = JSON.parse(JSON.stringify(r)); delete o.id; return o; };
   /* Ce qui a changé sur ce téléphone depuis le dernier envoi. */
