@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.16.1', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.17.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   window.SL_VERSION = VERSION;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let rev = 0; /* numéro de la dernière écriture connue sur le disque */
@@ -201,6 +201,7 @@
     if (ys && ys.demandes && ys.demandes.length) ys.demandes.forEach(d => { o += '<div class="card" id="lienDemande"><div class="b">Un téléphone demande à être relié</div><div class="s sb mut">Profil annoncé : ' + esc(d.de === 'papa' ? (S.set.papa || 'Papa') : (S.set.prenom || 'Maman')) + ' · code ' + esc(d.code) + '. N\'accepte que si c\'est bien l\'un des vôtres.</div><div class="g2"><button class="btn pri" data-a="syncAccept" data-code="' + esc(d.code) + '">Accepter</button><button class="btn" data-a="syncRefuse" data-code="' + esc(d.code) + '">Refuser</button></div></div>'; });
     o += dernierRepasCard();
     o += recapAnnonce();
+    o += santeRappel();
     const evMo = window.SLE ? SLE.moment(hm, S.set) : '', evHaut = evMo === 'soir' || evMo === 'nuit';
     if (evHaut) o += eveilCard();
     o += alcCard(papa);
@@ -497,7 +498,8 @@
     const G = S.growth, last = k => { for (let i = G.length - 1; i >= 0; i--) if (G[i][k]) return G[i]; return null; }, kind = sel.gk || 'kg';
     const lab = { kg: ['Poids', 'kg'], cm: ['Taille', 'cm'], pc: ['Tour de tête', 'cm'] };
     let o = '<div class="row">' + mascot(C.nuit ? 'dodo' : 'content', 56) + '<div class="grow"><h1>' + esc(S.set.bebe) + '</h1><div class="s sb mut">' + ageTxt(today) + '</div></div><button class="btn pri" data-a="growForm">' + ic('plus', 20) + 'Mesure</button></div>';
-    o += recapAnnonce() + bibJournalCard() + rythmeCard(true) + recapsCard() + repasCard(false) + bibMomentsCard();
+    o += '<div class="g2"><button class="btn big" data-a="go" data-v="sante">🩺 Sa santé</button><button class="btn big" data-a="go" data-v="repas">🥄 Ses repas</button></div>';
+    o += recapAnnonce() + bibJournalCard() + santeCard() + rythmeCard(true) + recapsCard() + repasCard(false) + bibMomentsCard();
     o += '<div class="g3">' + ['kg', 'cm', 'pc'].map(k => { const l = last(k); return '<div class="card"><div class="xs sb mut">' + lab[k][0] + '</div><div class="mid">' + (l ? String(l[k]).replace('.', ',') + ' ' + lab[k][1] : '—') + '</div><div class="xs sb mut">' + (l ? fmtDate(l.d) : '') + '</div></div>'; }).join('') + '</div>';
     o += '<div class="card"><div class="tabs">' + ['kg', 'cm', 'pc'].map(k => '<button class="btn' + (k === kind ? ' on' : '') + '" data-a="gk" data-k="' + k + '">' + lab[k][0] + '</button>').join('') + '</div>' + chartGrow(kind, lab[kind]) + '<div class="xs sb mut">Zone colorée : repères de l\'OMS pour les garçons (du 3e au 97e percentile), pointillés : la médiane. C\'est le médecin qui interprète la courbe.</div></div>';
     const fs = S.feeds.slice().sort((a, b) => (a.d + a.t) < (b.d + b.t) ? 1 : -1).slice(0, 6);
@@ -638,6 +640,10 @@
       const suite = p.n < 4 ? ['Encore que du lait : la diversification commence entre 4 et 6 mois révolus.'] : p.n < 6 ? ['C\'est la fenêtre de la diversification (entre 4 et 6 mois révolus) : toutes les familles d\'aliments, allergènes compris (œuf, arachide, gluten…).', 'Le lait reste son aliment principal.'] : p.n < 8 ? ['À 6 mois révolus : lait 2e âge, au moins 500 ml par jour (sans dépasser 800 ml).', 'Viande, poisson ou œuf : 10 g par jour (2 cuillères à café).'] : p.n < 12 ? ['Avant 10 mois : passer aux petits morceaux fondants.', '4 repas par jour à heures régulières.'] : ['Entre 1 et 2 ans : 20 g de viande, poisson ou œuf par jour, lait de croissance.'];
       o += '<h2 style="margin-top:6px">➡️ Pour le mois qui vient</h2>' + suite.map(t => '<div class="s sb">• ' + esc(t) + '</div>').join('');
     }
+    if (window.SLH) { const de = SL.addDays(p.fin, 1), a = p.k === 'm' ? SL.addDays(SL.moisAnniv(S.set.naissance, p.n + 1), 7) : SL.addDays(p.fin, 21), E = SLH.entre(S, today, SL.addDays(de, -45), a), R = SLH.prochains(S, today).retard;
+      if (E.vaccins.length || E.examens.length || R.length) { o += '<h2 style="margin-top:6px">🩺 Les rendez-vous santé ' + (p.k === 'm' ? 'du mois qui vient' : 'des semaines qui viennent') + '</h2>' + R.map(v => '<div class="s b" style="color:var(--danger,#8C1D12)">• En retard : ' + esc(v.titre) + '</div>').join('') +
+        E.examens.map(e => '<div class="s sb">• ' + esc(e.titre) + ', vers le ' + dMois(e.prevu) + '</div>').join('') + E.vaccins.map(v => '<div class="s sb">• Vaccin : ' + esc(v.titre) + ', vers le ' + dMois(v.prevu) + '</div>').join('') + '<div class="xs sb mut">Calendrier des vaccinations 2026. Pensez à prendre rendez-vous et, si le médecin l\'a prescrit, à passer chercher le vaccin à la pharmacie.</div>';
+        txt.push('À venir : ' + E.examens.map(e => e.titre).concat(E.vaccins.map(v => 'vaccin ' + v.titre)).join(', ') + '.'); } }
     o += '<div class="xs sb mut">Repères : mpedia (pédiatres AFPA), Santé publique France, guides PMI, courbes et vitesses de croissance OMS.</div>';
     sel.recapTxt = txt.join('\n');
     return o;
@@ -655,6 +661,63 @@
     return '<div class="card" id="recaps"><h2>Les récaps de ' + B + '</h2><div class="xs sb mut">Chaque dimanche soir pour la semaine, et à chaque mois-anniversaire pour le mois.</div>' +
       (sem.length ? '<div class="s sb mut" style="margin-top:4px">Semaines</div><div class="row" style="flex-wrap:wrap;gap:6px">' + sem.map(p => '<button class="chipb" data-a="recap" data-k="s" data-n="' + p.deb + '">' + dateCourte(p.deb) + '</button>').join('') + '</div>' : '') +
       (mois.length ? '<div class="s sb mut" style="margin-top:4px">Mois</div><div class="row" style="flex-wrap:wrap;gap:6px">' + mois.map(n => '<button class="chipb" data-a="recap" data-k="m" data-n="' + n + '">' + n + ' mois</button>').join('') + '</div>' : '') + '</div>';
+  }
+  /* ----- Santé de Léo : vaccins, examens, rendez-vous à venir (calendrier des vaccinations 2026) ----- */
+  const dLong = d => SL.parse(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  const dMois = d => SL.parse(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+  function rdvLignes(P, max) {
+    const L = P.vaccins.map(v => ({ d: v.prevu, t: '💉 ' + v.titre })).concat(P.examens.map(e => ({ d: e.prevu, t: '🩺 ' + e.titre }))).sort((a, b) => a.d < b.d ? -1 : 1).slice(0, max || 99);
+    return L.map(x => '<div class="li"><span class="s sb" style="width:104px;white-space:nowrap">' + (x.d < today ? '<b>à faire</b>' : 'vers le ' + SL.parse(x.d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })) + '</span><span class="grow s sb">' + esc(x.t) + '</span></div>').join('');
+  }
+  function santeCard() {
+    if (!window.SLH) return ''; const P = SLH.prochains(S, today), B = esc(S.set.bebe), nv = (S.vaccins || []).length;
+    return '<div class="card" id="santeCard"><div class="row"><div class="grow"><h2>La santé de ' + B + '</h2><div class="xs sb mut">' + nv + ' injection' + (nv > 1 ? 's' : '') + ' notée' + (nv > 1 ? 's' : '') + ' · ' + (S.examens || []).length + ' examens et consultations</div></div><span style="font-size:24px" aria-hidden="true">🩺</span></div>' +
+      (P.retard.length ? '<div class="s b" style="color:var(--danger,#8C1D12)">En retard sur le calendrier : ' + esc(P.retard.map(v => v.titre).join(', ')) + '. À voir avec le médecin.</div>' : '') +
+      '<div class="s sb mut">Prochains rendez-vous</div>' + rdvLignes(P, 3) + '<button class="btn" data-a="go" data-v="sante">Vaccins, examens et calendrier</button></div>';
+  }
+  /* Accueil : petit rappel dans les 3 semaines avant l'âge d'un vaccin ou d'un examen. L'appli ne connaît pas les rendez-vous : elle dit ce qui est prévu au prochain. */
+  function santeRappel() {
+    if (!window.SLH || !(S.vaccins || []).length || (S.seen.santeVu || '') === today) return ''; const P = SLH.entre(S, today, SL.addDays(today, -45), SL.addDays(today, 21)), R = SLH.prochains(S, today).retard; if (!P.vaccins.length && !P.examens.length && !R.length) return '';
+    const vac = R.concat(P.vaccins).map(v => v.titre), ex = P.examens[0], quand = ex ? (ex.prevu <= today ? 'dès que possible' : 'vers le ' + dMois(ex.prevu)) : '';
+    return '<div class="card" id="santeRappel" style="padding:12px 14px"><div class="row" style="align-items:flex-start;gap:12px"><span style="font-size:22px" aria-hidden="true">🩺</span><div class="grow"><div class="b">Au prochain rendez-vous chez le pédiatre</div><div class="s sb">' +
+      (ex ? esc(ex.titre) + ' ' + quand + '. ' : '') + (vac.length ? 'Vaccin' + (vac.length > 1 ? 's' : '') + ' prévu' + (vac.length > 1 ? 's' : '') + ' à cet âge : ' + esc(vac.join(', ')) + '.' : 'Pas de vaccin prévu à cet âge.') + '</div><div class="xs sb mut">Pas sûrs ? Demandez au pédiatre si c\'est à faire maintenant. S\'il prescrit un vaccin, pensez à le prendre à la pharmacie avant.</div></div></div>' +
+      '<div class="g2"><button class="btn" data-a="go" data-v="sante">Voir la santé</button><button class="btn ghost" data-a="santeVu">Masquer aujourd\'hui</button></div></div>';
+  }
+  function vSante() {
+    const B = esc(S.set.bebe), P = SLH.prochains(S, today), V = (S.vaccins || []).slice().sort((a, b) => a.d < b.d ? 1 : -1), X = (S.examens || []).slice().sort((a, b) => a.d < b.d ? 1 : -1);
+    let o = '<div class="row"><button class="ib" data-a="go" data-v="leo" aria-label="Retour">' + ic('retour') + '</button><div class="grow"><h1>Santé de ' + B + '</h1><div class="s sb mut">Le carnet de santé, toujours dans la poche</div></div></div>';
+    o += '<div class="card"><h2>À venir</h2>' + (P.retard.length ? '<div class="s b" style="color:var(--danger,#8C1D12)">En retard : ' + esc(P.retard.map(v => v.titre).join(', ')) + '</div>' : '') + rdvLignes(P, 8) +
+      '<div class="xs sb mut">Dates indicatives, à l\'âge prévu par le calendrier des vaccinations 2026. Le médecin peut les décaler : c\'est normal.</div></div>';
+    { const G = S.growth, last = k => { for (let i = G.length - 1; i >= 0; i--) if (G[i][k]) return G[i]; return null; }, P2 = window.OMS ? SL.poidsOMS(S, window.OMS) : null, pos = P2 ? { bas: 'sous la zone habituelle : à voir avec le pédiatre', haut: 'au-dessus de la zone habituelle : à voir avec le pédiatre', mediane: 'pile dans la moyenne', sous: 'dans la norme, un peu sous la moyenne', dessus: 'dans la norme, un peu au-dessus de la moyenne' }[P2.pos] : '';
+      o += '<div class="card"><div class="row"><h2 class="grow">Ses mesures</h2><button class="btn pri" data-a="growForm">' + ic('plus', 18) + 'Mesure</button></div><div class="g3">' + [['kg', 'Poids', 'kg'], ['cm', 'Taille', 'cm'], ['pc', 'Tour de tête', 'cm']].map(([k, l, u]) => { const m = last(k); return '<div><div class="xs sb mut">' + l + '</div><div class="b">' + (m ? String(m[k]).replace('.', ',') + ' ' + u : '—') + '</div><div class="xs sb mut">' + (m ? SL.parse(m.d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '') + '</div></div>'; }).join('') + '</div>' +
+        (pos ? '<div class="s sb">Poids : ' + pos + ' (courbes OMS).</div>' : '') + '<button class="btn ghost s" data-a="go" data-v="leo">Voir les courbes</button></div>'; }
+    o += '<div class="g2"><button class="btn pri" data-a="vacForm">Ajouter un vaccin</button><button class="btn" data-a="exForm">Ajouter un examen</button></div>';
+    const parDate = {}; V.forEach(v => (parDate[v.d] = parDate[v.d] || []).push(v));
+    o += '<div class="card"><h2>Vaccins et injections</h2>' + (V.length ? Object.keys(parDate).sort().reverse().map(d => '<div class="s b" style="margin-top:6px">' + dLong(d) + '</div>' + parDate[d].map(v => '<button class="li q" data-a="vacForm" data-id="' + v.id + '"><span class="grow" style="text-align:left"><span class="b">' + esc(v.nom) + '</span> <span class="xs sb mut">· ' + esc(SLH.groupe(v.nom) !== v.nom ? SLH.maladies(v.nom) : '') + '</span><br><span class="xs sb mut">' + [v.lot ? 'lot ' + esc(v.lot) : '', v.par ? esc(v.par) : ''].filter(Boolean).join(' · ') + '</span></span>' + ic('crayon', 18) + '</button>').join('')).join('') : '<div class="s sb mut">Aucun vaccin noté.</div>') + '</div>';
+    o += '<div class="card"><h2>Examens et consultations</h2>' + (X.length ? X.map(x => { const ouv = sel.exOpen === x.id, m = [x.kg ? String(x.kg).replace('.', ',') + ' kg' : '', x.cm ? String(x.cm).replace('.', ',') + ' cm' : '', x.pc ? 'PC ' + String(x.pc).replace('.', ',') + ' cm' : ''].filter(Boolean).join(' · ');
+      return '<button class="li q" data-a="exOpen" data-id="' + x.id + '" style="align-items:flex-start"><span class="s sb mut" style="width:62px">' + SL.parse(x.d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + '</span><span class="grow" style="text-align:left"><span class="b">' + esc(x.type) + '</span>' + (m ? '<br><span class="xs sb mut">' + m + '</span>' : '') + (ouv && x.par ? '<br><span class="xs sb">' + esc(x.par) + '</span>' : '') + (ouv && x.note ? '<br><span class="s sb">' + esc(x.note) + '</span>' : '') + '</span><span class="xs sb mut">' + (x.note ? (ouv ? '▲' : '▼') : '') + '</span></button>' + (ouv ? '<button class="btn ghost s" data-a="exForm" data-id="' + x.id + '">Modifier</button>' : ''); }).join('') : '<div class="s sb mut">Aucun examen noté.</div>') + '</div>';
+    return o + '<div class="xs sb mut">Calendrier : ministère de la Santé et Santé publique France (calendrier des vaccinations 2026), examens obligatoires de l\'agenda Mon espace santé. Ces repères ne remplacent pas l\'avis du médecin.</div>';
+  }
+  function vacForm(id) {
+    const v = id ? (S.vaccins || []).find(z => z.id === id) : null, noms = ['Vaxelis', 'Vaxneuvance', 'Bexsero', 'Nimenrix', 'Rotarix', 'Beyfortus', 'M-M-RVaxpro', 'Priorix'];
+    sheet(head(v ? 'Modifier le vaccin' : 'Ajouter un vaccin') + '<input type="hidden" id="v_id" value="' + (id || '') + '">' + fld('Date', 'v_d', v ? v.d : today, 'date') +
+      '<div class="f">Vaccin<div class="row" style="flex-wrap:wrap;gap:6px">' + noms.map(n => '<button class="chipb' + (v && v.nom === n ? ' on' : '') + '" data-a="vacNom" data-n="' + n + '">' + n + '</button>').join('') + '</div></div>' + fld('Nom (si un autre)', 'v_nom', v ? v.nom : '', 'text') + fld('Lot (sur l\'étiquette)', 'v_lot', v ? v.lot || '' : '', 'text') + fld('Médecin', 'v_par', v ? v.par || '' : ((S.vaccins || []).slice(-1)[0] || {}).par || '', 'text') +
+      '<button class="btn pri big" data-a="vacSave">Enregistrer</button>' + (v ? '<button class="btn ghost" data-a="vacDel" data-id="' + v.id + '">Supprimer</button>' : ''), 'vac');
+  }
+  function exForm(id) {
+    const x = id ? (S.examens || []).find(z => z.id === id) : null, P = SLH.prochains(S, today), types = [...new Set((P.examens[0] ? [P.examens[0].titre] : []).concat(['Consultation', 'Urgences']))];
+    sheet(head(x ? 'Modifier l\'examen' : 'Ajouter un examen') + '<input type="hidden" id="x_id" value="' + (id || '') + '">' + fld('Date', 'x_d', x ? x.d : today, 'date') +
+      '<div class="f">Type<div class="row" style="flex-wrap:wrap;gap:6px">' + types.map(t => '<button class="chipb' + (x && x.type === t ? ' on' : '') + '" data-a="exType" data-t="' + esc(t) + '">' + esc(t) + '</button>').join('') + '</div></div>' + fld('Intitulé', 'x_type', x ? x.type : (P.examens[0] ? P.examens[0].titre : 'Consultation'), 'text') +
+      '<div class="g3">' + fld('Poids (kg)', 'x_kg', x && x.kg ? x.kg : '', 'text', 'inputmode="decimal"') + fld('Taille (cm)', 'x_cm', x && x.cm ? x.cm : '', 'text', 'inputmode="decimal"') + fld('Tour de tête', 'x_pc', x && x.pc ? x.pc : '', 'text', 'inputmode="decimal"') + '</div>' +
+      fld('Médecin', 'x_par', x ? x.par || '' : '', 'text') + fld('Ce qu\'a dit le médecin', 'x_note', x ? x.note || '' : '', 'text') +
+      '<button class="btn pri big" data-a="exSave">Enregistrer</button>' + (x ? '<button class="btn ghost" data-a="exDel" data-id="' + x.id + '">Supprimer</button>' : ''), 'ex');
+  }
+  /* Import du carnet de santé (fait une seule fois) : n'ajoute que ce qui manque, ne remplace rien. */
+  function importCarnet(c) {
+    let n = 0; const cle = o => o.d + '|' + (o.nom || o.type || '');
+    for (const [k, l] of [['vaccins', c.vaccins || []], ['examens', c.examens || []]]) { if (!S[k]) S[k] = []; const vus = new Set(S[k].map(cle)); for (const o of l) if (!vus.has(cle(o))) { S[k].push(Object.assign({ id: SL.uid(), by: S.profil }, o)); vus.add(cle(o)); n++; } }
+    for (const g of c.growth || []) { const m = S.growth.find(z => z.d === g.d); if (m) { for (const k of ['kg', 'cm', 'pc']) if (g[k] != null && m[k] == null) { m[k] = g[k]; n++; } } else { S.growth.push(Object.assign({ id: SL.uid() }, g)); n++; } }
+    S.growth.sort((a, b) => a.d < b.d ? -1 : 1); commit(); return n;
   }
   /* ----- Repas de Léo : la diversification (aliments goûtés, quantités, recettes, repères) ----- */
   const ACC = [[1, '😋', 'Il a aimé'], [2, '😐', 'Bof'], [3, '🙅', 'Il a refusé']];
@@ -887,7 +950,7 @@
   }
   function quandVu(t) { const m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'à l\'instant' : m < 60 ? 'il y a ' + m + ' min' : m < 1440 ? 'il y a ' + Math.round(m / 60) + ' h' : 'il y a ' + Math.round(m / 1440) + ' j'; }
   async function chargeAppareils() { if (sel.appChargement) return; sel.appChargement = true; try { sel.appareils = await window.SLSync.appareils(); } catch (e) { sel.appareils = []; } sel.appChargement = false; if (view === 'reglages' && !sheetKind) render(); }
-  const VIEWS = { accueil: vAccueil, tirages: vTirages, eau: vEau, leo: vLeo, repas: vRepas, trophees: vTrophees, bible: vBible, fiche: vFiche, idees: vIdees, reglages: vReglages };
+  const VIEWS = { accueil: vAccueil, tirages: vTirages, eau: vEau, leo: vLeo, repas: vRepas, sante: vSante, trophees: vTrophees, bible: vBible, fiche: vFiche, idees: vIdees, reglages: vReglages };
   const TABS_ALL = [['accueil', 'maison', 'Accueil'], ['tirages', 'biberon', 'Tirages'], ['eau', 'goutte', 'Eau'], ['leo', 'bebe', ''], ['trophees', 'medaille', 'Trophées']];
   function render() {
     document.body.classList.toggle('nuit', C.nuit); document.body.classList.toggle('paysage', S.set.theme === 'paysage' && !!window.SLScene);
@@ -1137,6 +1200,22 @@
     feedForm: d => feedForm(d.id),
     feedSave: () => { const id = val('f_id'), rec = { d: val('f_date') || today, t: val('f_t') || hm, min: num('f_min') ? r(num('f_min')) : null, cote: val('f_cote') || null, refus: $('#f_refus').checked }; if (id) Object.assign(S.feeds.find(z => z.id === id), rec); else { rec.id = SL.uid(); S.feeds.push(rec); } closeSheet(); commit(rec.refus ? 'Noté. Tu as proposé, c\'est ce qui compte.' : 'Tétée notée'); if (rec.refus && !id) fete('texte', '<div class="card" style="align-items:center;text-align:center">' + mascot('content', 84) + '<h2>Ce n\'est pas toi qu\'il refuse</h2><div class="sb">Il s\'impatiente parce que le biberon coule plus vite. Un tirage dans l\'heure garde ta production intacte, et te rapporte un bonus.</div></div><button class="btn" data-a="fiche" data-id="refus">Lire la fiche complète</button>'); },
     feedDel: d => { S.feeds = S.feeds.filter(f => f.id !== d.id); closeSheet(); commit('Tétée supprimée'); },
+    vacForm: d => vacForm(d.id),
+    vacNom: d => { $('#v_nom').value = d.n; document.querySelectorAll('#sheetIn [data-a=vacNom]').forEach(c => c.classList.toggle('on', c.dataset.n === d.n)); },
+    vacSave: () => { const nom = val('v_nom').trim(); if (!nom) return toast('Choisis le vaccin'); if (!S.vaccins) S.vaccins = []; const id = val('v_id'), rec = { d: val('v_d') || today, nom, lot: val('v_lot').trim() || null, par: val('v_par').trim() || null };
+      const o = id ? S.vaccins.find(z => z.id === id) : null; if (o) Object.assign(o, rec); else S.vaccins.push(Object.assign({ id: SL.uid(), by: S.profil }, rec)); closeSheet(); commit('Vaccin noté'); },
+    vacDel: d => { S.vaccins = (S.vaccins || []).filter(z => z.id !== d.id); closeSheet(); commit('Vaccin supprimé'); },
+    santeVu: () => { S.seen.santeVu = today; commit(); },
+    exForm: d => exForm(d.id),
+    exType: d => { $('#x_type').value = d.t; document.querySelectorAll('#sheetIn [data-a=exType]').forEach(c => c.classList.toggle('on', c.dataset.t === d.t)); },
+    exOpen: d => { sel.exOpen = sel.exOpen === d.id ? null : d.id; render(); },
+    exSave: () => { const type = val('x_type').trim() || 'Consultation'; if (!S.examens) S.examens = []; const id = val('x_id'), n = k => { const v = num(k); return v == null ? null : v; },
+      rec = { d: val('x_d') || today, type, kg: n('x_kg'), cm: n('x_cm'), pc: n('x_pc'), par: val('x_par').trim() || null, note: val('x_note').trim() || null };
+      const o = id ? S.examens.find(z => z.id === id) : null; if (o) Object.assign(o, rec); else S.examens.push(Object.assign({ id: SL.uid(), by: S.profil }, rec));
+      /* Les mesures de l'examen rejoignent la courbe de croissance. */
+      if (rec.kg || rec.cm || rec.pc) { let g = S.growth.find(z => z.d === rec.d); if (!g) { g = { id: SL.uid(), d: rec.d }; S.growth.push(g); S.growth.sort((a, b) => a.d < b.d ? -1 : 1); } for (const k of ['kg', 'cm', 'pc']) if (rec[k]) g[k] = rec[k]; }
+      closeSheet(); commit('Examen noté'); },
+    exDel: d => { S.examens = (S.examens || []).filter(z => z.id !== d.id); closeSheet(); commit('Examen supprimé'); },
     recap: d => recapSheet(d.k, d.n),
     recapPartage: async () => { const t = sel.recapTxt || ''; try { if (navigator.share) { await navigator.share({ title: 'Récap de ' + S.set.bebe, text: t }); return; } await navigator.clipboard.writeText(t); toast('Récap copié : colle-le où tu veux.'); } catch (e) { if (e && e.name !== 'AbortError') toast('Copie impossible ici.'); } },
     rythmeVoir: () => { go('leo'); setTimeout(() => { const e = document.getElementById('rythme'); if (e) e.scrollIntoView({ block: 'start' }); }, 50); },
@@ -1229,6 +1308,6 @@
       }).catch(() => {});
     } } catch (e) {}
   }
-  window.SaintLait = { hist: () => [histWant(), hSkip, hReal()], get state() { return S; }, eauAsk, refresh: () => { compute(); render(); } };
+  window.SaintLait = { importCarnet, hist: () => [histWant(), hSkip, hReal()], get state() { return S; }, eauAsk, refresh: () => { compute(); render(); } };
   start();
 })();
