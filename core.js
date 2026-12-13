@@ -303,9 +303,9 @@
     const now = absMin(today, hm), c = [];
     S.bottles.forEach(b => c.push({ k: 'b', d: b.d, t: b.t, x: b })); (S.feeds || []).filter(f => !f.refus).forEach(f => c.push({ k: 'f', d: f.d, t: f.t, x: f })); (S.repas || []).forEach(r => c.push({ k: 'r', d: r.d, t: r.t, x: r }));
     const l = c.map(e => Object.assign(e, { m: absMin(e.d, e.t) })).filter(e => e.m <= now + 5).sort((p, q) => q.m - p.m); if (!l.length) return null;
-    const e = l[0]; let ml = e.k === 'b' ? e.x.ml || 0 : 0;
-    if (e.k === 'b') { const P = SL.prises({ bottles: S.bottles, feeds: S.feeds }, SL.addDays(e.d, -1), e.d), g = P.find(p => p.items.some(i => i.x === e.x)); if (g) ml = g.ml; }
-    return { k: e.k, d: e.d, t: e.t, x: e.x, ml, depuis: Math.max(0, now - e.m) };
+    const e = l[0]; let ml = e.k === 'b' ? e.x.ml || 0 : 0, laits = e.k === 'b' ? [e.x] : [];
+    if (e.k === 'b') { const P = SL.prises({ bottles: S.bottles, feeds: S.feeds }, SL.addDays(e.d, -1), e.d), g = P.find(p => p.items.some(i => i.x === e.x)); if (g) { ml = g.ml; laits = g.items.filter(i => i.k === 'b').map(i => i.x); } }
+    return { k: e.k, d: e.d, t: e.t, x: e.x, ml, laits, depuis: Math.max(0, now - e.m) };
   };
   /* Rythme sur 7 jours complets (hier et les 6 jours d'avant), comparé aux 7 jours précédents. */
   SL.rythmeSemaine = (S, fin, set, debut) => {

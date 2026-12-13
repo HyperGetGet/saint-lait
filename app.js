@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.16.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.16.1', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   window.SL_VERSION = VERSION;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let rev = 0; /* numéro de la dernière écriture connue sur le disque */
@@ -543,7 +543,7 @@
   function depuisTxt(m) { return m < 2 ? 'à l\'instant' : m < 60 ? 'il y a ' + m + ' min' : m < 24 * 60 ? 'il y a ' + dureeTxt(m) : 'il y a plus d\'un jour'; }
   function dernierRepasCard() {
     const R = SL.dernierRepas(S, today, hm), B = esc(S.set.bebe); if (!R) return '';
-    const quoi = R.k === 'b' ? 'biberon de ' + R.ml + ' ml' + (R.ml !== (R.x.ml || 0) ? ' (avec le complément)' : '') : R.k === 'f' ? 'tétée' : 'repas : ' + (window.SLR ? esc((R.x.al || []).map(SLR.nom).join(', ')) : 'à la cuillère');
+    const lt = [...new Set((R.laits || []).map(b => b.type === 'maternel' ? 'lait maternel' : 'lait infantile' + (b.marque ? ' ' + b.marque : '')))].join(' + '), quoi = R.k === 'b' ? 'biberon de ' + R.ml + ' ml' + (lt ? ' (' + esc(lt) + ')' : '') + (R.ml !== (R.x.ml || 0) ? ', avec le complément' : '') : R.k === 'f' ? 'tétée' : 'repas : ' + (window.SLR ? esc((R.x.al || []).map(SLR.nom).join(', ')) : 'à la cuillère');
     const quand = (R.d === today ? '' : R.d === SL.addDays(today, -1) ? 'hier ' : fmtDate(R.d) + ' ') + 'à ' + SL.fmtH(R.t);
     return '<button class="card" id="dernierRepas" data-a="go" data-v="leo" style="display:flex;flex-direction:row;align-items:center;justify-content:flex-start;padding:10px 14px;text-align:left;gap:12px;width:100%"><span style="font-size:22px" aria-hidden="true">' + (R.k === 'r' ? '🥄' : '🍼') + '</span><span class="grow"><span class="b">' + B + ' a mangé ' + depuisTxt(R.depuis) + '</span><br><span class="xs sb mut">' + quoi + ', fini ' + quand + '</span></span></button>';
   }
