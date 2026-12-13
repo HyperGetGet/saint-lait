@@ -371,8 +371,21 @@
     if (reactions.length) alertes.push('Réaction notée après un repas (' + reactions.map(r => r.al.map(nom).join(', ')).join(' ; ') + ') : à signaler au médecin avant de redonner cet aliment.');
     if (age >= 6 && !(S.repas || []).length) alertes.push('La diversification est recommandée avant 6 mois révolus : à démarrer, avec l\'avis du médecin.');
     if (age >= 6 && L.nj >= 3 && L.mlJour < 500) alertes.push('Après 6 mois, il faut au moins 500 ml de lait (ou équivalents laitiers) par jour.');
-    return { deb, fin, nj, age, lait: L, laitAvant: Lp, repere: rep, repas: R.length, joursRepas: new Set(R.map(r => r.d)).size, nouveaux, reactions, poids: gp, oms: P, mesures, eveil: ev.length, eveilJours: new Set(ev.map(e => e.d)).size, routines: ev.filter(e => e.act === 'routine').length, alertes, bien };
+    return { deb, fin, nj, age, lait: L, laitAvant: Lp, repere: rep, repas: R.length, joursRepas: new Set(R.map(r => r.d)).size, nouveaux, reactions, poids: gp, oms: P, mesures, eveil: ev.length, eveilJours: new Set(ev.map(e => e.d)).size, routines: ev.filter(e => e.act === 'routine').length, alertes, bien, bilan: SL.bilanPeriode(S, deb, fin), bilanAvant: SL.bilanPeriode(S, prevDeb, prevFin), poidsAvant: SL.gainPoids(S, prevDeb, prevFin) };
   };
+  /* Tout ce qui est noté, résumé sur une période et comparé à la période d'avant (même durée). Les jours sans aucune saisie ne comptent pas dans les moyennes. */
+  SL.REPAS_G = r => r.q == null ? 0 : r.u === 'g' ? r.q : r.u === 'pot' ? r.q * 130 : r.q * 5;
+  SL.bilanPeriode = (S, deb, fin) => {
+    const dans = l => (l || []).filter(x => x.d >= deb && x.d <= fin), jours = l => new Set(l.map(x => x.d)).size, somme = (l, f) => l.reduce((a, x) => a + (f(x) || 0), 0);
+    const P = dans(S.pumps), F = dans(S.feeds).filter(f => !f.refus), W = dans(S.water), R = dans(S.repas), V = dans(S.vaccins), X = dans(S.examens), E = dans(S.eveil);
+    const jP = jours(P), jW = jours(W), jR = jours(R), jF = jours(F);
+    return { tirMlJour: jP ? Math.round(somme(P, p => p.ml) / jP) : null, tirJour: jP ? P.length / jP : null, joursTir: jP,
+      teteesJour: jF ? F.length / jF : null, eauJour: jW ? Math.round(somme(W, w => w.ml) / jW) : null,
+      repasN: R.length, repasJours: jR, repasG: R.length ? Math.round(somme(R, SL.REPAS_G)) : 0, repasGJour: jR ? Math.round(somme(R, SL.REPAS_G) / jR) : null, aliments: new Set([].concat(...R.map(r => r.al || []))).size,
+      vaccins: V, examens: X, eveil: E.length };
+  };
+  /* Évolution en pourcentage, arrondie ; null si pas de point de comparaison. */
+  SL.evolPct = (a, b) => (a == null || b == null || !b) ? null : Math.round(100 * (a - b) / b);
   /* Semaine du lundi au dimanche ; mois de mois-anniversaire à mois-anniversaire. */
   SL.semaineDe = d => { const x = SL.parse(d), k = (x.getDay() + 6) % 7, deb = SL.addDays(d, -k); return [deb, SL.addDays(deb, 6)]; };
   SL.moisAnniv = (naissance, n) => { const b = SL.parse(naissance), y = b.getFullYear(), m = b.getMonth() + n, fin = new Date(y, m + 1, 0).getDate(), x = new Date(y, m, Math.min(b.getDate(), fin)); return SL.ymd(x); };

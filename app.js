@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.17.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.17.1', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   window.SL_VERSION = VERSION;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let rev = 0; /* numéro de la dernière écriture connue sur le disque */
@@ -551,7 +551,8 @@
   }
   const evolTxt = (a, b, unite, neutre) => { if (a == null || b == null) return ''; const d = a - b; if (Math.abs(d) < (unite === 'n' ? 0.3 : 10)) return '<span class="dif eq">≈</span>';
     const t = unite === 'min' ? dureeTxt(Math.abs(d)) : unite === 'ml' ? Math.abs(d) + ' ml' : String(Math.round(Math.abs(d) * 10) / 10).replace('.', ',');
-    return '<span class="dif ' + (neutre ? 'eq' : d > 0 ? 'up' : 'down') + '">' + (d > 0 ? '▲ +' : '▼ −') + t + '</span>'; };
+    const pc = unite === 'ml' && b ? ' (' + (d > 0 ? '+' : '−') + Math.abs(Math.round(100 * d / b)) + ' %)' : '';
+    return '<span class="dif ' + (neutre ? 'eq' : d > 0 ? 'up' : 'down') + '">' + (d > 0 ? '▲ +' : '▼ −') + t + pc + '</span>'; };
   const n1 = x => String(Math.round(x * 10) / 10).replace('.', ',');
   const posRep = (v, z) => v == null || !z ? null : v < z[0] ? 'moins' : v > z[1] ? 'plus' : 'dans';
   function rythmeCard(complet) {
@@ -612,6 +613,18 @@
     o += R.alertes.length ? '<div class="card warm" style="padding:10px 12px"><div class="b">À regarder</div>' + R.alertes.map(a => '<div class="s sb">• ' + esc(a) + '</div>').join('') + '<div class="xs sb mut">Ce sont des repères, pas un diagnostic. En cas de doute, le médecin ou la PMI.</div></div>' : '<div class="card ok" style="padding:10px 12px"><div class="b">Tout est dans les repères</div>' + R.bien.map(a => '<div class="xs sb">• ' + esc(a) + '</div>').join('') + '</div>';
     txt.push(p.titre + ' (' + p.sous.toLowerCase() + ')', R.alertes.length ? 'À regarder : ' + R.alertes.join(' ') : 'Tout est dans les repères.');
     const ligne = (t, v, d) => '<div class="row" style="justify-content:space-between;padding:3px 0"><span class="s sb mut">' + t + '</span><span class="s b" style="text-align:right">' + v + ' ' + (d || '') + '</span></div>';
+    { /* L'évolution en bref : chaque chose notée, comparée à la période d'avant, en pourcentage. */
+      const Bi = R.bilan, Ba = R.bilanAvant, gp0 = R.poids, ga = R.poidsAvant, ev = [], chip = (a, b) => { const v = SL.evolPct(a, b); return v == null ? '<span class="xs sb mut">nouveau</span>' : '<span class="dif ' + (Math.abs(v) < 3 ? 'eq">≈' : v > 0 ? 'up">▲ +' + v + ' %' : 'down">▼ −' + Math.abs(v) + ' %') + '</span>'; };
+      if (L.nj) ev.push(['🍼 Lait bu par jour', L.mlJour + ' ml', cmp ? chip(L.mlJour, Lp.mlJour) : '']);
+      if (gp0 && gp0.gJour != null) ev.push(['⚖️ Poids pris par jour', gp0.gJour + ' g', ga && ga.gJour != null ? chip(gp0.gJour, ga.gJour) : '']);
+      if (Bi.repasN) ev.push(['🥄 Repas à la cuillère', (Bi.repasGJour ? '≈ ' + Bi.repasGJour + ' g par jour' : Bi.repasN + ' repas'), Ba.repasN ? chip(Bi.repasGJour || Bi.repasN, Ba.repasGJour || Ba.repasN) : '<span class="xs sb mut">nouveau</span>']);
+      if (Bi.aliments) ev.push(['🥕 Aliments différents', String(Bi.aliments), Ba.aliments ? chip(Bi.aliments, Ba.aliments) : '']);
+      if (Bi.tirMlJour != null) ev.push(['💧 Lait tiré par jour' + (S.set.prenom ? ' (' + esc(S.set.prenom) + ')' : ''), Bi.tirMlJour + ' ml', Ba.tirMlJour != null ? chip(Bi.tirMlJour, Ba.tirMlJour) : '']);
+      if (Bi.teteesJour != null) ev.push(['🤱 Tétées par jour', n1(Bi.teteesJour), Ba.teteesJour != null ? chip(Bi.teteesJour, Ba.teteesJour) : '']);
+      if (Bi.eauJour != null) ev.push(['🚰 Eau bue' + (S.set.prenom ? ' par ' + esc(S.set.prenom) : ''), SL.fmtL(Bi.eauJour) + ' par jour', Ba.eauJour != null ? chip(Bi.eauJour, Ba.eauJour) : '']);
+      if (ev.length) { o += '<h2 style="margin-top:6px">📈 L\'évolution en bref</h2><div class="xs sb mut">Comparé ' + (p.k === 'm' ? 'au mois d\'avant' : 'à la semaine d\'avant') + '.</div>' + ev.map(e => ligne(e[0], e[1], e[2])).join('');
+        txt.push('Évolution : ' + ev.map(e => e[0].replace(/^\S+ /, '') + ' ' + e[1].replace(/<[^>]+>/g, '') + (e[2] ? ' ' + e[2].replace(/<[^>]+>/g, '') : '')).join(' ; ') + '.'); }
+    }
     o += '<h2 style="margin-top:6px">🍼 Le lait</h2>';
     if (L.nj) {
       o += ligne('Biberons par jour', n1(L.prisesJour), cmp ? evolTxt(L.prisesJour, Lp.prisesJour, 'n', true) : '') + ligne('Un biberon toutes les', L.ecart ? dureeTxt(L.ecart) + ' <span class="xs mut">en journée</span>' : '—', cmp ? evolTxt(L.ecart, Lp.ecart, 'min', true) : '') +
@@ -624,15 +637,16 @@
     o += '<h2 style="margin-top:6px">⚖️ La croissance</h2>';
     const gp = R.poids;
     if (gp && gp.dernier) {
-      o += '<div class="s sb">Dernier poids : <b>' + String(gp.dernier.kg).replace('.', ',') + ' kg</b> (' + fmtDate(gp.dernier.d) + ')' + (R.oms ? ', ' + ({ bas: 'sous les repères OMS', haut: 'au-dessus des repères OMS', mediane: 'pile dans la moyenne OMS', sous: 'dans les repères OMS, un peu sous la moyenne', dessus: 'dans les repères OMS, un peu au-dessus de la moyenne' })[R.oms.pos] : '') + '.</div>';
+      o += '<div class="s sb">Dernier poids : <b>' + String(gp.dernier.kg).replace('.', ',') + ' kg</b> (' + dateCourte(gp.dernier.d) + ')' + (R.oms ? ', ' + ({ bas: 'sous les repères OMS', haut: 'au-dessus des repères OMS', mediane: 'pile dans la moyenne OMS', sous: 'dans les repères OMS, un peu sous la moyenne', dessus: 'dans les repères OMS, un peu au-dessus de la moyenne' })[R.oms.pos] : '') + '.</div>';
       if (gp.gJour != null) o += '<div class="s sb">Il a pris <b>' + Math.round((gp.dernier.kg - gp.avant.kg) * 1000) + ' g en ' + gp.jours + ' jours</b>, soit ' + gp.gJour + ' g par jour' + (gp.rep ? ' (repère à son âge : ' + (gp.rep[0] === gp.rep[1] ? 'environ ' + gp.rep[0] : gp.rep[0] + ' à ' + gp.rep[1]) + ' g par jour)' : '') + '.</div>';
       if (p.k === 'm') { const der = k => (S.growth || []).filter(g => g[k] && g.d <= p.fin).slice(-1)[0], t = der('cm'), pc = der('pc'); if (t || pc) o += '<div class="s sb">' + [t ? 'Taille : ' + String(t.cm).replace('.', ',') + ' cm' : '', pc ? 'tour de tête : ' + String(pc.pc).replace('.', ',') + ' cm' : ''].filter(Boolean).join(' · ') + '</div>'; }
       if (!R.mesures.length) o += '<div class="xs sb mut">Pas de pesée sur ' + per + '. Les premiers mois, une pesée par semaine suffit : pas tous les jours.</div>';
       txt.push('Poids : ' + String(gp.dernier.kg).replace('.', ',') + ' kg' + (gp.gJour != null ? ', +' + gp.gJour + ' g par jour' : '') + '.');
     } else o += '<div class="s sb mut">Aucune pesée notée. Ajoutez-en une (onglet ' + B + ', « Mesure ») pour suivre sa courbe.</div>';
     o += '<h2 style="margin-top:6px">🥄 Les repas</h2>';
-    if (R.repas) { o += '<div class="s sb">' + R.repas + ' repas à la cuillère sur ' + R.joursRepas + ' jour' + (R.joursRepas > 1 ? 's' : '') + '.' + (R.nouveaux.length ? ' Nouveautés : <b>' + esc(R.nouveaux.map(nom).join(', ')) + '</b>.' : '') + '</div>'; txt.push('Repas : ' + R.repas + (R.nouveaux.length ? ', nouveautés : ' + R.nouveaux.map(nom).join(', ') : '') + '.'); }
+    if (R.repas) { o += '<div class="s sb">' + R.repas + ' repas à la cuillère sur ' + R.joursRepas + ' jour' + (R.joursRepas > 1 ? 's' : '') + (R.bilan.repasG ? ', environ ' + R.bilan.repasG + ' g en tout' : '') + (R.bilanAvant.repasN ? ' (' + R.bilanAvant.repasN + ' repas ' + (p.k === 'm' ? 'le mois' : 'la semaine') + ' d\'avant)' : '') + '.' + (R.nouveaux.length ? ' Nouveautés : <b>' + esc(R.nouveaux.map(nom).join(', ')) + '</b>.' : '') + '</div>'; txt.push('Repas : ' + R.repas + (R.nouveaux.length ? ', nouveautés : ' + R.nouveaux.map(nom).join(', ') : '') + '.'); }
     else o += '<div class="s sb mut">' + (R.age >= 4 ? 'Pas de repas à la cuillère noté.' : 'Que du lait pour l\'instant : la diversification commence entre 4 et 6 mois.') + '</div>';
+    if (R.bilan.vaccins.length || R.bilan.examens.length) { o += '<h2 style="margin-top:6px">🩺 La santé</h2>' + R.bilan.examens.map(x => '<div class="s sb">• ' + esc(x.type) + ' (' + dateCourte(x.d) + ')' + (x.note ? ' : ' + esc(x.note) : '') + '</div>').join('') + (R.bilan.vaccins.length ? '<div class="s sb">• Vaccins faits : ' + esc(R.bilan.vaccins.map(v => v.nom).join(', ')) + '.</div>' : ''); txt.push('Santé : ' + R.bilan.examens.map(x => x.type).concat(R.bilan.vaccins.map(v => 'vaccin ' + v.nom)).join(', ') + '.'); }
     if (R.eveil) { o += '<h2 style="margin-top:6px">🧸 L\'éveil</h2><div class="s sb">' + R.eveil + ' activité' + (R.eveil > 1 ? 's' : '') + ' notée' + (R.eveil > 1 ? 's' : '') + ' sur ' + R.eveilJours + ' jour' + (R.eveilJours > 1 ? 's' : '') + (R.routines ? ', routine du coucher ' + R.routines + ' soir' + (R.routines > 1 ? 's' : '') : '') + '.</div>'; }
     if (p.k === 'm') {
       const rp = window.SLE ? SLE.reperes(p.n) : null;
