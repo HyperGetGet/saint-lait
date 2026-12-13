@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.17.1', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.18.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   window.SL_VERSION = VERSION;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let rev = 0; /* numéro de la dernière écriture connue sur le disque */
@@ -202,6 +202,7 @@
     o += dernierRepasCard();
     o += recapAnnonce();
     o += santeRappel();
+    o += reglesQuestion(true);
     const evMo = window.SLE ? SLE.moment(hm, S.set) : '', evHaut = evMo === 'soir' || evMo === 'nuit';
     if (evHaut) o += eveilCard();
     o += alcCard(papa);
@@ -436,22 +437,23 @@
     const st = SL.stats(S, D, today);
     let o = '<div class="row"><h1 class="grow">Mes tirages</h1><button class="btn pri" data-a="pumpForm">' + ic('plus', 20) + 'Ajouter</button></div>';
     o += '<div class="g3"><div class="card"><div class="xs sb mut">Moyenne 7 jours</div><div class="mid">' + (w.jours ? r(w.ml) + ' ml' : '—') + '</div></div><div class="card"><div class="xs sb mut">Tirages par jour</div><div class="mid">' + (w.jours ? w.n.toFixed(1).replace('.', ',') : '—') + '</div></div><div class="card"><div class="xs sb mut">Meilleur créneau</div><div class="mid">' + (bi >= 0 ? SL.fmtH(S.set.creneaux[bi]) : '—') + '</div></div></div>';
+    o += reglesQuestion(false);
     o += humCard();
-    o += '<div class="card"><h2>Les 30 derniers jours</h2>' + chartProd() + '<div class="xs sb mut">Barres : lait tiré chaque jour. Ligne : moyenne sur 7 jours. Touche une barre pour le détail.</div></div>';
+    o += '<div class="card"><h2>Les 30 derniers jours</h2>' + chartProd() + '<div class="xs sb mut">Barres : lait tiré chaque jour. Ligne : moyenne sur 7 jours.' + ((S.regles || []).length ? ' Trait rose : règles.' : '') + ' Touche une barre pour le détail.</div></div>';
     if (st.n) o += '<div class="card"><h2>Depuis la naissance de ' + esc(S.set.bebe) + '</h2><div class="g2">' +
       [[SL.fmtL(r(st.tot / 100) * 100), 'de lait tiré'], [nb(st.n), 'tirages'], [(st.estime ? 'environ ' : '') + r(st.minT / 60) + ' h', 'passées à tirer, soit ' + (st.minT / 1440).toFixed(1).replace('.', ',') + ' jours entiers'], [nb(st.biberons), 'biberons de 120 ml'],
         [nb(st.tetees), 'tétées au sein' + (st.minF ? ', soit ' + r(st.minF / 60) + ' h' : '')], [st.jours, 'jours avec ton lait'], [r(st.bestDayMl) + ' ml', 'ton record sur une journée' + (st.bestDay ? ' (' + fmtDate(st.bestDay) + ')' : '')], [st.bestPump ? r(st.bestPump.ml) + ' ml' : '—', 'ton plus gros tirage']]
         .map(a => '<div><div class="mid">' + a[0] + '</div><div class="xs sb mut">' + a[1] + '</div></div>').join('') + '</div><div class="s sb">Chaque goutte compte, et tu en as donné beaucoup.</div></div>';
-    o += '<div class="card"><h2>Journal</h2>';
+    o += '<div class="card"><div class="row"><h2 class="grow">Journal</h2>' + ordBtn() + '</div>';
     const n = sel.hist || 7; let shown = 0;
     for (let i = 0; i < 400 && shown < n; i++) {
       const d = SL.addDays(today, -i), x = D[d]; if (!x || !x.n) continue; shown++;
       o += '<div class="li" style="border-top:0;padding-bottom:0"><div class="grow b">' + fmtDate(d) + '</div><div class="b">' + r(x.ml) + ' ml</div></div>' +
-        x.pumps.map(p => '<button class="li q" data-a="pumpForm" data-id="' + p.id + '"><span class="s sb mut" style="width:48px">' + p.t + '</span><span class="grow sb">' + r(p.ml || 0) + ' ml' + (p.g != null && p.dr != null ? ' <span class="xs mut">(G ' + p.g + ' · D ' + p.dr + ')</span>' : '') + (p.nd ? ' <span class="xs mut">· non donné</span>' : '') + (p.hum && S.profil !== 'papa' ? ' ' + SL.HUMEURS[p.hum - 1][1] : '') + '</span><span class="xs mut sb">' + (p.min ? p.min + ' min' : '') + '</span>' + ic('crayon', 18) + '</button>').join('');
+        ord(x.pumps).map(p => '<button class="li q" data-a="pumpForm" data-id="' + p.id + '"><span class="s sb mut" style="width:48px">' + p.t + '</span><span class="grow sb">' + r(p.ml || 0) + ' ml' + (p.g != null && p.dr != null ? ' <span class="xs mut">(G ' + p.g + ' · D ' + p.dr + ')</span>' : '') + (p.nd ? ' <span class="xs mut">· non donné</span>' : '') + (p.hum && S.profil !== 'papa' ? ' ' + SL.HUMEURS[p.hum - 1][1] : '') + '</span><span class="xs mut sb">' + (p.min ? p.min + ' min' : '') + '</span>' + ic('crayon', 18) + '</button>').join('');
     }
     if (!shown) o += '<div class="mut sb">Aucun tirage pour l\'instant. Lance ton premier depuis l\'accueil, ou importe ton historique dans les réglages.</div>';
     else o += '<button class="btn" data-a="histMore">Voir plus de jours</button>';
-    return o + '</div>' + consoCard();
+    return o + '</div>' + reglesCard() + consoCard();
   }
   function humCard() {
     if (S.profil === 'papa') return ''; const h = SL.humeurBilan(S, today, 7), h14 = SL.humeurBilan(S, today, 14); if (!h) return '';
@@ -470,6 +472,7 @@
       const x = L + i * pw, win = ser.slice(i, i + 7).filter(z => z.n), on = sel.bar === v.d;
       if (v.ml) o += '<rect x="' + (x + 1).toFixed(1) + '" y="' + yy(v.ml).toFixed(1) + '" width="' + (pw - 2).toFixed(1) + '" height="' + (H - B - yy(v.ml)).toFixed(1) + '" rx="3" fill="var(--bar)" ' + (on ? 'stroke="var(--ink)" stroke-width="2"' : '') + '/>';
       o += '<rect x="' + x.toFixed(1) + '" y="0" width="' + pw.toFixed(1) + '" height="' + (H - B) + '" fill="transparent" data-a="bar" data-d="' + v.d + '"/>';
+      if (SL.reglesJour(S, v.d)) o += '<rect x="' + (x + 1).toFixed(1) + '" y="' + (H - B + 2) + '" width="' + (pw - 2).toFixed(1) + '" height="4" rx="2" fill="#D9779A"/>';
       if (win.length >= 3) pts.push((x + pw / 2).toFixed(1) + ',' + yy(SL.mean(win.map(z => z.ml))).toFixed(1));
       if (i % 7 === 1) o += '<text x="' + (x + pw / 2) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="10" font-weight="700" fill="var(--mut)">' + SL.parse(v.d).getDate() + '/' + (SL.parse(v.d).getMonth() + 1) + '</text>';
     });
@@ -523,11 +526,11 @@
   }
   function bibJournalCard() {
     const J = SL.bibJournal(S, today, hm, sel.bjN || 7), B = esc(S.set.bebe);
-    let o = '<div class="card"><div class="row"><div class="grow"><h2>Ce que ' + B + ' a bu</h2><div class="xs sb mut">Comparé à la veille : en vert s\'il a bu plus, en rouge s\'il a bu moins. Touche un jour pour le détail.</div></div><button class="btn" data-a="bibForm">Noter</button></div>';
+    let o = '<div class="card"><div class="row"><div class="grow"><h2>Ce que ' + B + ' a bu</h2><div class="xs sb mut">Comparé à la veille : en vert s\'il a bu plus, en rouge s\'il a bu moins. Touche un jour pour le détail.</div></div><button class="btn" data-a="bibForm">Noter</button></div><div class="row" style="justify-content:flex-end">' + ordBtn() + '</div>';
     if (!J.length) return o + '<div class="s sb mut">Aucun biberon noté pour l\'instant.</div></div>';
     o += J.map(j => { const ouvert = sel.bjOpen === j.d;
       return '<button class="li q" data-a="bjOpen" data-d="' + j.d + '" style="align-items:flex-start"><span class="grow" style="text-align:left"><span class="b">' + jourNom(j.d) + '</span> <span class="sb">· ' + j.ml + ' ml en ' + j.prises + ' biberon' + (j.prises > 1 ? 's' : '') + (j.comp ? ' + ' + j.comp + ' complément' + (j.comp > 1 ? 's' : '') : '') + '</span><br><span class="xs sb mut">' + (bibDetail(j) || 'Rien de noté') + (j.partiel && j.ref != null ? '<br>Hier à la même heure : ' + j.ref + ' ml' : '') + '</span></span>' + difChip(j.diff, j.partiel) + '</button>' +
-        (ouvert ? '<div style="padding:0 0 8px 8px">' + (j.liste.length ? j.liste.map(b => '<button class="li q" data-a="bibForm" data-id="' + b.id + '"><span class="s sb mut" style="width:48px">' + b.t + '</span><span class="grow sb">' + b.ml + ' ml · ' + (b.type === 'maternel' ? 'lait maternel' : esc(b.marque || 'lait infantile')) + (b.note ? ' <span class="xs mut">· ' + esc(b.note) + '</span>' : '') + '</span>' + ic('crayon', 18) + '</button>').join('') : '<div class="s sb mut">Aucun biberon ce jour-là.</div>') + '</div>' : ''); }).join('');
+        (ouvert ? '<div style="padding:0 0 8px 8px">' + (j.liste.length ? ord(j.liste).map(b => '<button class="li q" data-a="bibForm" data-id="' + b.id + '"><span class="s sb mut" style="width:48px">' + b.t + '</span><span class="grow sb">' + b.ml + ' ml · ' + (b.type === 'maternel' ? 'lait maternel' : esc(b.marque || 'lait infantile')) + (b.note ? ' <span class="xs mut">· ' + esc(b.note) + '</span>' : '') + '</span>' + ic('crayon', 18) + '</button>').join('') : '<div class="s sb mut">Aucun biberon ce jour-là.</div>') + '</div>' : ''); }).join('');
     return o + '<button class="btn" data-a="bjPlus">Voir plus de jours</button></div>';
   }
   /* ----- À quel moment boit-il le plus ? (jours complets uniquement) ----- */
@@ -621,6 +624,7 @@
       if (Bi.aliments) ev.push(['🥕 Aliments différents', String(Bi.aliments), Ba.aliments ? chip(Bi.aliments, Ba.aliments) : '']);
       if (Bi.tirMlJour != null) ev.push(['💧 Lait tiré par jour' + (S.set.prenom ? ' (' + esc(S.set.prenom) + ')' : ''), Bi.tirMlJour + ' ml', Ba.tirMlJour != null ? chip(Bi.tirMlJour, Ba.tirMlJour) : '']);
       if (Bi.teteesJour != null) ev.push(['🤱 Tétées par jour', n1(Bi.teteesJour), Ba.teteesJour != null ? chip(Bi.teteesJour, Ba.teteesJour) : '']);
+      { const ef = SL.reglesEffet(S, D, p.deb, p.fin < today ? p.fin : SL.addDays(today, -1)); if (ef) ev.push(['🌸 Tirages pendant les règles', ef.pendant != null ? ef.pendant + ' ml par jour' : 'pas de tirage noté', ef.pct != null ? '<span class="dif ' + (ef.pct < 0 ? 'down">▼ −' + Math.abs(ef.pct) : 'up">▲ +' + ef.pct) + ' % vs autres jours</span>' : '']); }
       if (Bi.eauJour != null) ev.push(['🚰 Eau bue' + (S.set.prenom ? ' par ' + esc(S.set.prenom) : ''), SL.fmtL(Bi.eauJour) + ' par jour', Ba.eauJour != null ? chip(Bi.eauJour, Ba.eauJour) : '']);
       if (ev.length) { o += '<h2 style="margin-top:6px">📈 L\'évolution en bref</h2><div class="xs sb mut">Comparé ' + (p.k === 'm' ? 'au mois d\'avant' : 'à la semaine d\'avant') + '.</div>' + ev.map(e => ligne(e[0], e[1], e[2])).join('');
         txt.push('Évolution : ' + ev.map(e => e[0].replace(/^\S+ /, '') + ' ' + e[1].replace(/<[^>]+>/g, '') + (e[2] ? ' ' + e[2].replace(/<[^>]+>/g, '') : '')).join(' ; ') + '.'); }
@@ -675,6 +679,38 @@
     return '<div class="card" id="recaps"><h2>Les récaps de ' + B + '</h2><div class="xs sb mut">Chaque dimanche soir pour la semaine, et à chaque mois-anniversaire pour le mois.</div>' +
       (sem.length ? '<div class="s sb mut" style="margin-top:4px">Semaines</div><div class="row" style="flex-wrap:wrap;gap:6px">' + sem.map(p => '<button class="chipb" data-a="recap" data-k="s" data-n="' + p.deb + '">' + dateCourte(p.deb) + '</button>').join('') + '</div>' : '') +
       (mois.length ? '<div class="s sb mut" style="margin-top:4px">Mois</div><div class="row" style="flex-wrap:wrap;gap:6px">' + mois.map(n => '<button class="chipb" data-a="recap" data-k="m" data-n="' + n + '">' + n + ' mois</button>').join('') + '</div>' : '') + '</div>';
+  }
+  /* Ordre des saisies dans une journée : de la plus ancienne à la plus récente par défaut ; chaque téléphone peut choisir l'inverse (réglage propre à l'appareil). */
+  const ord = l => S.set.ordreRecent ? l.slice().reverse() : l;
+  const ordBtn = () => '<button class="btn ghost s" data-a="ordre" aria-pressed="' + (S.set.ordreRecent ? 'true' : 'false') + '">' + (S.set.ordreRecent ? '↓ Récent en haut' : '↑ Ancien en haut') + '</button>';
+  /* ----- Règles : un suivi qui ne demande presque rien. L'appli pose la question quand le tirage baisse ou quand les règles sont attendues ; un toucher suffit. ----- */
+  function reglesQuestion(accueil) {
+    if (S.profil === 'papa' || !S.set.suiviRegles) return '';
+    const en = SL.reglesJour(S, today);
+    if (en) { if (accueil) return ''; const j = SL.diffDays(en.d, today) + 1;
+      return '<div class="card" id="reglesEn" style="padding:12px 14px"><div class="row" style="gap:12px"><span style="font-size:22px" aria-hidden="true">🌸</span><div class="grow"><div class="b">Règles, jour ' + j + '</div><div class="xs sb mut">Le lait peut baisser quelques jours, c\'est fréquent et ça remonte ensuite. Continue tes tirages comme d\'habitude.</div></div>' +
+        (en.f ? '' : '<button class="btn s" data-a="rgFin">Terminées</button>') + '</div></div>'; }
+    if ((S.seen.reglesQ || '') >= SL.addDays(today, -3)) return '';
+    const b = SL.baisseTirage(S, D, today), pr = SL.reglesProchaines(S), proche = pr && Math.abs(SL.diffDays(pr, today)) <= 3;
+    if (!b && !proche) return '';
+    return '<div class="card" id="reglesQ" style="padding:12px 14px"><div class="row" style="gap:12px;align-items:flex-start"><span style="font-size:22px" aria-hidden="true">🌸</span><div class="grow"><div class="b">' +
+      (b ? 'Hier, ton lait a baissé (' + b.ml + ' ml, ' + b.pct + ' % par rapport à la semaine). Tu as tes règles ?' : 'Tes règles pourraient arriver ces jours-ci. Elles ont commencé ?') +
+      '</div><div class="xs sb mut">Ça aide l\'appli à expliquer les baisses de lait.</div></div></div><div class="g3"><button class="btn" data-a="rgOui" data-j="0">Oui, aujourd\'hui</button><button class="btn" data-a="rgOui" data-j="1">Oui, hier</button><button class="btn ghost" data-a="rgNon">Non</button></div></div>';
+  }
+  function reglesCard() {
+    if (!S.set.suiviRegles) return S.profil === 'papa' ? '' : '<div class="card"><div class="row"><div class="grow"><h2>Suivi des règles</h2><div class="xs sb mut">Les règles peuvent faire baisser le lait quelques jours. L\'appli te pose la question seulement si ton tirage baisse ou si elles sont attendues.</div></div><button class="btn" data-a="rgActive">Activer</button></div></div>';
+    const L = SL.reglesListe(S).reverse(), pr = SL.reglesProchaines(S), cy = SL.reglesCycle(S), eff = L.length ? SL.reglesEffet(S, D, SL.addDays(L[Math.min(L.length - 1, 5)].d, -14), SL.addDays(today, -1)) : null;
+    let o = '<div class="card" id="reglesCard"><div class="row"><h2 class="grow">Règles</h2>' + (S.profil === 'papa' ? '' : '<button class="btn" data-a="rgForm">' + ic('plus', 18) + 'Noter</button>') + '</div>';
+    if (pr && !SL.reglesJour(S, today)) o += '<div class="s sb">Prochaines vers le <b>' + dMois(pr) + '</b> <span class="xs mut">(' + (cy.connu ? 'cycle moyen de ' + cy.jours + ' jours' : 'estimation sur 28 jours, à affiner') + ')</span></div>';
+    if (eff && eff.pct != null) o += '<div class="s sb">Pendant les règles : ' + eff.pendant + ' ml par jour, contre ' + eff.autres + ' ml les autres jours (' + (eff.pct > 0 ? '+' : '') + eff.pct + ' %).</div>';
+    const papa = S.profil === 'papa';
+    o += L.slice(0, 6).map(p => (papa ? '<div class="li">' : '<button class="li q" data-a="rgForm" data-id="' + p.id + '">') + '<span class="grow sb" style="text-align:left">Du ' + dMois(p.d) + ' au ' + dMois(SL.reglesFin(p)) + (p.f ? '' : ' <span class="xs mut">(fin estimée)</span>') + '</span>' + (papa ? '</div>' : ic('crayon', 18) + '</button>')).join('');
+    return o + '<div class="xs sb mut">Après une naissance, les premiers cycles sont souvent irréguliers : l\'estimation s\'affine à chaque fois.' + (S.profil === 'papa' ? '' : '</div><button class="btn ghost s" data-a="rgDesactive">Ne plus suivre les règles</button><div>') + '</div></div>';
+  }
+  function rgForm(id) {
+    const p = id ? (S.regles || []).find(z => z.id === id) : null;
+    sheet(head(p ? 'Modifier les règles' : 'Règles commencées') + '<input type="hidden" id="rg_id" value="' + (id || '') + '">' + fld('Premier jour', 'rg_d', p ? p.d : today, 'date') + fld('Dernier jour (laisse vide si elles durent encore)', 'rg_f', p && p.f ? p.f : '', 'date') +
+      '<button class="btn pri big" data-a="rgSave">Enregistrer</button>' + (p ? '<button class="btn ghost" data-a="rgDel" data-id="' + p.id + '">Supprimer</button>' : ''), 'rg');
   }
   /* ----- Santé de Léo : vaccins, examens, rendez-vous à venir (calendrier des vaccinations 2026) ----- */
   const dLong = d => SL.parse(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -748,11 +784,11 @@
   function repasCard(accueil) {
     if (!window.SLR) return ''; const L = S.repas || [], B = esc(S.set.bebe);
     if (!L.length) return accueil ? '' : '<div class="card"><div class="row"><div class="grow"><h2>Repas de ' + B + '</h2><div class="s sb mut">Chaque cuillère compte : notez ce qu\'il goûte, la quantité, s\'il a aimé. L\'appli tient la liste de ce qui reste à découvrir.</div></div><button class="btn pri" data-a="repasForm">Noter</button></div><button class="btn" data-a="go" data-v="repas">Aliments, recettes et repères</button></div>';
-    const jr = SLR.jour(S, today), g = SLR.gouts(S), nb = Object.keys(g).filter(id => (SLR.par(id) || {}).f !== 'mg').length;
+    const jr = ord(SLR.jour(S, today)), g = SLR.gouts(S), nb = Object.keys(g).filter(id => (SLR.par(id) || {}).f !== 'mg').length;
     let o = '<div class="card"><div class="row"><div class="grow"><h2>Repas de ' + B + '</h2><div class="xs sb mut">' + nb + ' aliment' + (nb > 1 ? 's' : '') + ' goûté' + (nb > 1 ? 's' : '') + ' depuis ' + leJour(SLR.debut(S)) + '</div></div><button class="btn pri" data-a="repasForm">Noter</button></div>';
     o += '<div class="s sb mut">Aujourd\'hui</div>' + (jr.length ? jr.map(r => rpLigne(r, true)).join('') : '<div class="s sb mut">Rien de noté pour l\'instant.</div>');
     if (!accueil) { const jours = [...new Set(L.map(r => r.d).filter(d => d < today))].sort().reverse().slice(0, 3);
-      for (const d of jours) o += '<div class="s sb mut" style="margin-top:6px">' + jourNom(d) + '</div>' + SLR.jour(S, d).map(r => rpLigne(r, true)).join(''); }
+      for (const d of jours) o += '<div class="s sb mut" style="margin-top:6px">' + jourNom(d) + '</div>' + ord(SLR.jour(S, d)).map(r => rpLigne(r, true)).join(''); }
     const vite = SLR.stock(S, today).filter(c => c.etat !== 'ok');
     if (vite.length) o += '<div class="s sb" style="color:var(--danger,#8C1D12)">🧊 À utiliser en premier : ' + vite.map(c => esc(c.al.map(SLR.nom).join(' + ')) + ' (' + c.n + ', ' + (c.etat === 'perime' ? 'trop ancien' : 'avant le ' + fmtDate(c.lim)) + ')').join(', ') + '</div>';
     const id = SLR.idee(S, today);
@@ -766,7 +802,7 @@
     if (tab === 'journal') {
       const jours = [...new Set((S.repas || []).map(r => r.d))].sort().reverse(), n = sel.rpJ || 14;
       if (!jours.length) return o + '<div class="card"><div class="s sb mut">Aucun repas noté pour l\'instant. Le premier : appuyez sur « Noter un repas ».</div></div>';
-      o += jours.slice(0, n).map(d => { const l = SLR.jour(S, d), nv = l.reduce((k, r) => k + SLR.nouveaux(S, r).length, 0);
+      o += jours.slice(0, n).map(d => { const l = ord(SLR.jour(S, d)), nv = l.reduce((k, r) => k + SLR.nouveaux(S, r).length, 0);
         return '<div class="card"><div class="row"><h2 class="grow">' + jourNom(d) + '</h2><span class="xs sb mut">' + l.length + ' repas' + (nv ? ' · ' + nv + ' nouveauté' + (nv > 1 ? 's' : '') : '') + '</span></div>' + l.map(r => rpLigne(r, true)).join('') + '</div>'; }).join('');
       return o + (jours.length > n ? '<button class="btn" data-a="rpJ">Voir plus de jours</button>' : '');
     }
@@ -1219,6 +1255,16 @@
     vacSave: () => { const nom = val('v_nom').trim(); if (!nom) return toast('Choisis le vaccin'); if (!S.vaccins) S.vaccins = []; const id = val('v_id'), rec = { d: val('v_d') || today, nom, lot: val('v_lot').trim() || null, par: val('v_par').trim() || null };
       const o = id ? S.vaccins.find(z => z.id === id) : null; if (o) Object.assign(o, rec); else S.vaccins.push(Object.assign({ id: SL.uid(), by: S.profil }, rec)); closeSheet(); commit('Vaccin noté'); },
     vacDel: d => { S.vaccins = (S.vaccins || []).filter(z => z.id !== d.id); closeSheet(); commit('Vaccin supprimé'); },
+    ordre: () => { S.set.ordreRecent = !S.set.ordreRecent; commit(S.set.ordreRecent ? 'Le plus récent en haut' : 'Le plus ancien en haut'); },
+    rgActive: () => { S.set.suiviRegles = true; commit('Suivi des règles activé'); },
+    rgDesactive: () => { S.set.suiviRegles = false; commit('Suivi des règles désactivé'); },
+    rgOui: d => { if (!S.regles) S.regles = []; S.regles.push({ id: SL.uid(), by: S.profil, d: SL.addDays(today, -Number(d.j || 0)), f: null }); S.seen.reglesQ = today; commit('Noté. Prends soin de toi.'); },
+    rgNon: () => { S.seen.reglesQ = today; commit(); },
+    rgFin: () => { const p = SL.reglesJour(S, today); if (p) p.f = today; commit('Règles terminées, noté'); },
+    rgForm: d => rgForm(d.id),
+    rgSave: () => { if (!S.regles) S.regles = []; const id = val('rg_id'), d0 = val('rg_d') || today, f = val('rg_f') || null; if (f && f < d0) return toast('Le dernier jour est avant le premier');
+      const o = id ? S.regles.find(z => z.id === id) : null; if (o) Object.assign(o, { d: d0, f }); else S.regles.push({ id: SL.uid(), by: S.profil, d: d0, f }); S.seen.reglesQ = today; closeSheet(); commit('Noté'); },
+    rgDel: d => { S.regles = (S.regles || []).filter(z => z.id !== d.id); closeSheet(); commit('Supprimé'); },
     santeVu: () => { S.seen.santeVu = today; commit(); },
     exForm: d => exForm(d.id),
     exType: d => { $('#x_type').value = d.t; document.querySelectorAll('#sheetIn [data-a=exType]').forEach(c => c.classList.toggle('on', c.dataset.t === d.t)); },

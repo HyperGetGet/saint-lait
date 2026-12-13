@@ -24,7 +24,7 @@
   ];
 
   SL.defaults = today => ({
-    v: 1, start: today, etape: 1, pumps: [], feeds: [], water: [], growth: [], bottles: [], alcool: [], eveil: [], repas: [], congel: [], vaccins: [], examens: [], daySplit: {},
+    v: 1, start: today, etape: 1, pumps: [], feeds: [], water: [], growth: [], bottles: [], alcool: [], eveil: [], repas: [], congel: [], vaccins: [], examens: [], regles: [], daySplit: {},
     checks: {}, badges: {}, ideas: [], pieces: null, chrono: null, seen: {}, profil: 'maman', sync: { last: 0, h: {}, init: false, mh: null },
     set: {
       prenom: '', papa: '', laits: [], transition: null, bebe: 'Bébé', naissance: today, coucher: '20:30', lever: '07:00', rappelDodo: true, poids: 70, reduction: false, marge: 15, gourde: 750, verre: 250, gorgee: 20,
@@ -384,6 +384,19 @@
       repasN: R.length, repasJours: jR, repasG: R.length ? Math.round(somme(R, SL.REPAS_G)) : 0, repasGJour: jR ? Math.round(somme(R, SL.REPAS_G) / jR) : null, aliments: new Set([].concat(...R.map(r => r.al || []))).size,
       vaccins: V, examens: X, eveil: E.length };
   };
+  /* Règles : début noté (d), fin notée (f) ou 5 jours par défaut. Le cycle s'estime sur les débuts notés (28 jours tant qu'on n'en sait pas plus ; après une grossesse, les premiers cycles sont souvent irréguliers). */
+  SL.REGLES_JOURS = 5;
+  SL.reglesFin = p => p.f || SL.addDays(p.d, SL.REGLES_JOURS - 1);
+  SL.reglesListe = S => (S.regles || []).slice().sort((a, b) => a.d < b.d ? -1 : 1);
+  SL.reglesJour = (S, d) => (S.regles || []).find(p => d >= p.d && d <= SL.reglesFin(p)) || null;
+  SL.reglesCycle = S => { const L = SL.reglesListe(S), g = []; for (let i = 1; i < L.length; i++) { const n = SL.diffDays(L[i - 1].d, L[i].d); if (n >= 18 && n <= 60) g.push(n); } return { jours: g.length ? Math.round(SL.mean(g.slice(-3))) : 28, connu: g.length > 0 }; };
+  SL.reglesProchaines = S => { const L = SL.reglesListe(S); return L.length ? SL.addDays(L[L.length - 1].d, SL.reglesCycle(S).jours) : null; };
+  /* Baisse de production : hier (journée complète) comparé à la moyenne des 7 jours d'avant ; baisse si −15 % ou plus. */
+  SL.baisseTirage = (S, D, today) => { const h = D[SL.addDays(today, -1)]; if (!h || !h.n) return null; const w = SL.avgDays(D, SL.addDays(today, -8), SL.addDays(today, -2)); if (w.jours < 4 || !w.ml) return null;
+    const pct = Math.round(100 * (h.ml - w.ml) / w.ml); return pct <= -15 ? { pct, ml: Math.round(h.ml), moy: Math.round(w.ml) } : null; };
+  /* Effet des règles sur les tirages d'une période : moyenne par jour pendant les règles contre les autres jours. */
+  SL.reglesEffet = (S, D, de, a) => { const P = [], H = [], per = []; for (let d = de; d <= a; d = SL.addDays(d, 1)) { const x = D[d], p = SL.reglesJour(S, d); if (p && !per.includes(p)) per.push(p); if (!x || !x.n) continue; (p ? P : H).push(x.ml); }
+    if (!per.length) return null; return { periodes: per, pendant: P.length ? Math.round(SL.mean(P)) : null, autres: H.length ? Math.round(SL.mean(H)) : null, pct: P.length >= 2 && H.length >= 2 ? SL.evolPct(SL.mean(P), SL.mean(H)) : null }; };
   /* Évolution en pourcentage, arrondie ; null si pas de point de comparaison. */
   SL.evolPct = (a, b) => (a == null || b == null || !b) ? null : Math.round(100 * (a - b) / b);
   /* Semaine du lundi au dimanche ; mois de mois-anniversaire à mois-anniversaire. */
@@ -545,8 +558,8 @@
   };
 
   /* ---------- Synchronisation entre téléphones (calculs purs, testables sans réseau) ---------- */
-  SL.KINDS = { p: 'pumps', f: 'feeds', w: 'water', g: 'growth', b: 'bottles', i: 'ideas', a: 'alcool', e: 'eveil', r: 'repas', c: 'congel', v: 'vaccins', x: 'examens' };
-  SL.SHARED = ['prenom', 'papa', 'laits', 'transition', 'bebe', 'naissance', 'poids', 'reduction', 'marge', 'gourde', 'verre', 'gorgee', 'creneaux', 'tiragesReq', 'eauPct', 'dureeCible', 'premierAvant', 'coucher', 'lever', 'rappelDodo', 'rpCourses'];
+  SL.KINDS = { p: 'pumps', f: 'feeds', w: 'water', g: 'growth', b: 'bottles', i: 'ideas', a: 'alcool', e: 'eveil', r: 'repas', c: 'congel', v: 'vaccins', x: 'examens', m: 'regles' };
+  SL.SHARED = ['prenom', 'papa', 'laits', 'transition', 'bebe', 'naissance', 'poids', 'reduction', 'marge', 'gourde', 'verre', 'gorgee', 'creneaux', 'tiragesReq', 'eauPct', 'dureeCible', 'premierAvant', 'coucher', 'lever', 'rappelDodo', 'rpCourses', 'suiviRegles'];
   SL.hash = o => { const s = typeof o === 'string' ? o : JSON.stringify(o, Object.keys(o).sort()); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
   const clean = r => { const o = JSON.parse(JSON.stringify(r)); delete o.id; return o; };
   /* Ce qui a changé sur ce téléphone depuis le dernier envoi. */
