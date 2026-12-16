@@ -1,7 +1,7 @@
 /* Le Saint Lait — affichage et interactions. Toutes les données restent sur le téléphone. */
 (function () {
   'use strict';
-  const VERSION = '1.18.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
+  const VERSION = '1.19.0', KEY = 'saintlait.v1', $ = s => document.querySelector(s), r = Math.round;
   window.SL_VERSION = VERSION;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let rev = 0; /* numéro de la dernière écriture connue sur le disque */
@@ -444,7 +444,7 @@
       [[SL.fmtL(r(st.tot / 100) * 100), 'de lait tiré'], [nb(st.n), 'tirages'], [(st.estime ? 'environ ' : '') + r(st.minT / 60) + ' h', 'passées à tirer, soit ' + (st.minT / 1440).toFixed(1).replace('.', ',') + ' jours entiers'], [nb(st.biberons), 'biberons de 120 ml'],
         [nb(st.tetees), 'tétées au sein' + (st.minF ? ', soit ' + r(st.minF / 60) + ' h' : '')], [st.jours, 'jours avec ton lait'], [r(st.bestDayMl) + ' ml', 'ton record sur une journée' + (st.bestDay ? ' (' + fmtDate(st.bestDay) + ')' : '')], [st.bestPump ? r(st.bestPump.ml) + ' ml' : '—', 'ton plus gros tirage']]
         .map(a => '<div><div class="mid">' + a[0] + '</div><div class="xs sb mut">' + a[1] + '</div></div>').join('') + '</div><div class="s sb">Chaque goutte compte, et tu en as donné beaucoup.</div></div>';
-    o += '<div class="card"><div class="row"><h2 class="grow">Journal</h2>' + ordBtn() + '</div>';
+    o += '<div class="card"><h2>Journal</h2>' + ordBtn();
     const n = sel.hist || 7; let shown = 0;
     for (let i = 0; i < 400 && shown < n; i++) {
       const d = SL.addDays(today, -i), x = D[d]; if (!x || !x.n) continue; shown++;
@@ -524,14 +524,34 @@
     const parts = []; if (j.matN) parts.push('Lait maternel ' + j.mat + ' ml (' + j.matN + ')'); for (const m in j.marques) parts.push(esc(m) + ' ' + j.marques[m].ml + ' ml (' + j.marques[m].n + ')'); if (j.tetees) parts.push(j.tetees + ' tétée' + (j.tetees > 1 ? 's' : ''));
     return parts.join(' · ');
   }
+  /* Tout ce que Léo a bu et mangé, jour par jour : biberons, tétées et repas à la cuillère sur la même ligne de temps. Les saisies recopiées du cahier de la nounou sont repérées. */
+  const nnChip = () => '<span class="chip nn" title="Recopié du cahier de la nounou">📒 cahier nounou</span>';
+  function jnLigne(z) {
+    const x = z.x, nn = (z.k === 'b' || z.k === 'r') && SL.estNounou(x), note = SL.noteSansNounou(x), st = nn ? ' style="border-left:3px dashed var(--line,#9AA5C4);padding-left:8px"' : '';
+    if (z.k === 'b') return '<button class="li q" data-a="bibForm" data-id="' + x.id + '"' + st + '><span class="s sb mut" style="width:48px">' + esc(x.t) + '</span><span class="grow sb" style="text-align:left">🍼 ' + x.ml + ' ml · ' + (x.type === 'maternel' ? 'lait maternel' : esc(x.marque || 'lait infantile')) + (x.comp === 1 ? ' <span class="xs mut">· complément</span>' : '') + (nn ? ' ' + nnChip() : '') + (note ? '<br><span class="xs mut">' + esc(note) + '</span>' : '') + '</span>' + ic('crayon', 18) + '</button>';
+    if (z.k === 'f') return '<button class="li q" data-a="feedForm" data-id="' + x.id + '"><span class="s sb mut" style="width:48px">' + esc(x.t) + '</span><span class="grow sb" style="text-align:left">🤱 ' + (x.refus ? 'A refusé le sein' : 'Tétée' + (x.min ? ' · ' + x.min + ' min' : '') + (x.cote ? ' · côté ' + esc(x.cote) : '')) + '</span>' + ic('crayon', 18) + '</button>';
+    const q = SLR.qteTxt(x); return '<button class="li q" data-a="repasForm" data-id="' + x.id + '"' + st + '><span class="s sb mut" style="width:48px">' + esc(x.t || '') + '</span><span class="grow sb" style="text-align:left">🥄 ' + rpNoms(x) + (q ? ' <span class="xs mut">· ' + q + '</span>' : '') + (nn ? ' ' + nnChip() : '') + (note ? '<br><span class="xs mut">' + esc(note) + '</span>' : '') + '</span>' + ic('crayon', 18) + '</button>';
+  }
   function bibJournalCard() {
     const J = SL.bibJournal(S, today, hm, sel.bjN || 7), B = esc(S.set.bebe);
-    let o = '<div class="card"><div class="row"><div class="grow"><h2>Ce que ' + B + ' a bu</h2><div class="xs sb mut">Comparé à la veille : en vert s\'il a bu plus, en rouge s\'il a bu moins. Touche un jour pour le détail.</div></div><button class="btn" data-a="bibForm">Noter</button></div><div class="row" style="justify-content:flex-end">' + ordBtn() + '</div>';
+    let o = '<div class="card" id="journalAlim"><div class="row"><div class="grow"><h2>Ce que ' + B + ' a bu et mangé</h2><div class="xs sb mut">Biberons, tétées et repas, jour par jour. En vert s\'il a bu plus que la veille, en rouge s\'il a bu moins. Touche un jour pour le détail.</div></div></div>' +
+      '<div class="g2"><button class="btn" data-a="bibForm">🍼 Biberon</button><button class="btn" data-a="repasForm">🥄 Repas</button></div>' + ordBtn();
     if (!J.length) return o + '<div class="s sb mut">Aucun biberon noté pour l\'instant.</div></div>';
-    o += J.map(j => { const ouvert = sel.bjOpen === j.d;
-      return '<button class="li q" data-a="bjOpen" data-d="' + j.d + '" style="align-items:flex-start"><span class="grow" style="text-align:left"><span class="b">' + jourNom(j.d) + '</span> <span class="sb">· ' + j.ml + ' ml en ' + j.prises + ' biberon' + (j.prises > 1 ? 's' : '') + (j.comp ? ' + ' + j.comp + ' complément' + (j.comp > 1 ? 's' : '') : '') + '</span><br><span class="xs sb mut">' + (bibDetail(j) || 'Rien de noté') + (j.partiel && j.ref != null ? '<br>Hier à la même heure : ' + j.ref + ' ml' : '') + '</span></span>' + difChip(j.diff, j.partiel) + '</button>' +
-        (ouvert ? '<div style="padding:0 0 8px 8px">' + (j.liste.length ? ord(j.liste).map(b => '<button class="li q" data-a="bibForm" data-id="' + b.id + '"><span class="s sb mut" style="width:48px">' + b.t + '</span><span class="grow sb">' + b.ml + ' ml · ' + (b.type === 'maternel' ? 'lait maternel' : esc(b.marque || 'lait infantile')) + (b.note ? ' <span class="xs mut">· ' + esc(b.note) + '</span>' : '') + '</span>' + ic('crayon', 18) + '</button>').join('') : '<div class="s sb mut">Aucun biberon ce jour-là.</div>') + '</div>' : ''); }).join('');
-    return o + '<button class="btn" data-a="bjPlus">Voir plus de jours</button></div>';
+    o += J.map(j => { const ouvert = sel.bjOpen === j.d, jn = SL.journee(S, j.d), rp = jn.repas;
+      return '<button class="li q" data-a="bjOpen" data-d="' + j.d + '" style="align-items:flex-start"><span class="grow" style="text-align:left"><span class="b">' + jourNom(j.d) + '</span>' + (jn.nounou ? ' <span class="chip nn">🏡 nounou</span>' : '') + '<br><span class="sb">🍼 ' + j.ml + ' ml en ' + j.prises + ' biberon' + (j.prises > 1 ? 's' : '') + (j.comp ? ' + ' + j.comp + ' complément' + (j.comp > 1 ? 's' : '') : '') + '</span>' +
+        (rp.length ? '<br><span class="sb">🥄 ' + rp.length + ' repas : ' + rp.map(r => rpNoms(r) + (SLR.qteTxt(r) ? ' (' + SLR.qteTxt(r) + ')' : '')).join(', ') + '</span>' : '') +
+        '<br><span class="xs sb mut">' + (bibDetail(j) || 'Rien de noté') + (j.partiel && j.ref != null ? '<br>Hier à la même heure : ' + j.ref + ' ml' : '') + '</span></span>' + difChip(j.diff, j.partiel) + '</button>' +
+        (ouvert ? '<div style="padding:0 0 8px 8px">' + (jn.liste.length ? ord(jn.liste).map(jnLigne).join('') : '<div class="s sb mut">Rien de noté ce jour-là.</div>') +
+          '<div class="row" style="gap:8px;align-items:center;margin-top:6px"><span class="xs sb mut grow">Chez la nounou ce jour-là ?</span><button class="chipb' + (jn.nounou ? ' on' : '') + '" data-a="garde" data-d="' + j.d + '" data-o="nounou">Oui</button><button class="chipb' + (!jn.nounou ? ' on' : '') + '" data-a="garde" data-d="' + j.d + '" data-o="maison">Non</button></div></div>' : ''); }).join('');
+    return o + '<button class="btn" data-a="bjPlus">Voir plus de jours</button>' + nounouPlanning() + '</div>';
+  }
+  /* Les 7 prochains jours : chez la nounou ou à la maison, d'après le cycle 3-2-2-3 de Mathilde. Un toucher corrige un jour (congé, férié, vacances de la nounou). */
+  function nounouPlanning() {
+    if (!S.set.cycleNounou) return '';
+    const J = []; for (let i = 0; i < 7; i++) J.push(SL.addDays(today, i));
+    return '<div class="s b" style="margin-top:10px">📅 La semaine de ' + esc(S.set.bebe) + '</div><div class="row" style="gap:6px;flex-wrap:wrap">' + J.map(d => { const n = SL.nounouJour(S, d), g = SL.gardeJour(S, d);
+      return '<button class="chipb' + (n ? ' on' : '') + '" data-a="garde" data-d="' + d + '" data-o="' + (n ? 'maison' : 'nounou') + '" style="font-size:12px;padding:6px 10px">' + SL.parse(d).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' }) + ' · ' + (n ? '🏡 nounou' : 'maison') + (g ? ' ✎' : '') + '</button>'; }).join('') +
+      '</div><div class="xs sb mut">Calculé d\'après le cycle 3-2-2-3 de ' + esc(S.set.prenom || 'Mathilde') + ' et tes week-ends. Touche un jour pour le corriger (congé, férié, vacances de la nounou). <button class="btn ghost s" data-a="cycleDecale">Le cycle est décalé d\'une semaine</button></div>';
   }
   /* ----- À quel moment boit-il le plus ? (jours complets uniquement) ----- */
   function bibMomentsCard() {
@@ -682,7 +702,7 @@
   }
   /* Ordre des saisies dans une journée : de la plus ancienne à la plus récente par défaut ; chaque téléphone peut choisir l'inverse (réglage propre à l'appareil). */
   const ord = l => S.set.ordreRecent ? l.slice().reverse() : l;
-  const ordBtn = () => '<button class="btn ghost s" data-a="ordre" aria-pressed="' + (S.set.ordreRecent ? 'true' : 'false') + '">' + (S.set.ordreRecent ? '↓ Récent en haut' : '↑ Ancien en haut') + '</button>';
+  const ordBtn = () => '<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0"><span class="xs sb mut">Ordre dans la journée :</span><button class="chipb' + (S.set.ordreRecent ? '' : ' on') + '" data-a="ordre" data-o="0">Du matin au soir</button><button class="chipb' + (S.set.ordreRecent ? ' on' : '') + '" data-a="ordre" data-o="1">Le plus récent en haut</button></div>';
   /* ----- Règles : un suivi qui ne demande presque rien. L'appli pose la question quand le tirage baisse ou quand les règles sont attendues ; un toucher suffit. ----- */
   function reglesQuestion(accueil) {
     if (S.profil === 'papa' || !S.set.suiviRegles) return '';
@@ -778,7 +798,7 @@
     const nv = SLR.nouveaux(S, r), a = ACC.find(z => z[0] === r.acc), q = SLR.qteTxt(r), src = r.src === 'maison' ? 'fait maison' : r.src === 'pot' ? (r.marque ? esc(r.marque) : 'petit pot') : '';
     const det = [q, src, r.by ? 'noté par ' + qui(r.by) : ''].filter(Boolean).join(' · ');
     return '<' + (edit ? 'button class="li q" data-a="repasForm" data-id="' + r.id + '"' : 'div class="li"') + ' style="align-items:flex-start"><span class="s sb mut" style="width:48px">' + esc(r.t || '') + '</span><span class="grow" style="text-align:left"><span class="b">' + rpNoms(r) + '</span>' + (nv.length ? ' <span class="chip nouv">Nouveau</span>' : '') + (a ? ' <span title="' + a[2] + '">' + a[1] + '</span>' : '') +
-      (det ? '<br><span class="xs sb mut">' + det + '</span>' : '') + ((r.react || []).length ? '<br><span class="xs b" style="color:var(--danger,#8C1D12)">Réaction : ' + r.react.map(esc).join(', ') + '</span>' : '') + (r.note ? '<br><span class="xs sb mut">' + esc(r.note) + '</span>' : '') + '</span>' + (edit ? ic('crayon', 18) + '</button>' : '</div>');
+      (det ? '<br><span class="xs sb mut">' + det + '</span>' : '') + ((r.react || []).length ? '<br><span class="xs b" style="color:var(--danger,#8C1D12)">Réaction : ' + r.react.map(esc).join(', ') + '</span>' : '') + (SL.estNounou(r) ? ' ' + nnChip() : '') + (SL.noteSansNounou(r) ? '<br><span class="xs sb mut">' + esc(SL.noteSansNounou(r)) + '</span>' : '') + '</span>' + (edit ? ic('crayon', 18) + '</button>' : '</div>');
   }
   /* Carte de l'onglet Léo (complète) ou de l'accueil (seulement une fois la diversification commencée). */
   function repasCard(accueil) {
@@ -847,7 +867,7 @@
       '<div class="f">Préparation<div id="rp_src" class="row" style="flex-wrap:wrap;gap:6px"></div></div><div id="rp_cube"></div>' + fld('Marque du petit pot', 'rp_m', r ? r.marque || '' : der ? der.marque : '', 'text', 'placeholder="Facultatif"') +
       '<div class="f">Il a aimé ?<div id="rp_acc" class="row" style="flex-wrap:wrap;gap:6px"></div></div>' +
       '<div class="f">Une réaction après le repas ?<div id="rp_re" class="row" style="flex-wrap:wrap;gap:6px"></div></div><div id="rp_warn"></div>' +
-      fld('Note', 'rp_n', r ? r.note || '' : '', 'text', 'placeholder="Ex. : a fait la grimace puis en a redemandé"') +
+      '<input type="hidden" id="rp_nn" value="' + (nnDef(r, r ? r.d : today) ? '1' : '0') + '"><button class="chipb' + (nnDef(r, r ? r.d : today) ? ' on' : '') + '" data-a="nnTog" data-f="rp_nn" style="width:100%;text-align:left;margin:6px 0">' + (nnDef(r, r ? r.d : today) ? '☑' : '☐') + ' Recopié du cahier de la nounou</button>' + fld('Note', 'rp_n', r ? SL.noteSansNounou(r) : '', 'text', 'placeholder="Ex. : a fait la grimace puis en a redemandé"') +
       '<button class="btn pri big" data-a="repasSave">Enregistrer</button>' + (r ? '<button class="btn ghost" data-a="repasDel" data-id="' + r.id + '">Supprimer ce repas</button>' : '') + '<button class="btn ghost" data-a="rpVers">Recettes et repères</button>', 'repas');
     rpDraw();
   }
@@ -1075,6 +1095,8 @@
     const m = id ? S.growth.find(z => z.id === id) : null;
     sheet(head(m ? 'Modifier la mesure' : 'Nouvelle mesure') + '<input type="hidden" id="g_id" value="' + (id || '') + '">' + fld('Date', 'g_date', m ? m.d : today, 'date') + '<div class="g3">' + fld('Poids (kg)', 'g_kg', m ? m.kg : '', 'text', 'inputmode="decimal"') + fld('Taille (cm)', 'g_cm', m ? m.cm : '', 'text', 'inputmode="decimal"') + fld('Tour de tête (cm)', 'g_pc', m ? m.pc : '', 'text', 'inputmode="decimal"') + '</div><button class="btn pri big" data-a="growSave">Enregistrer</button>' + (m ? '<button class="btn ghost" data-a="growDel" data-id="' + m.id + '">Supprimer</button>' : ''), 'grow');
   }
+  /* Case « cahier de la nounou » : reprise de la saisie si on la modifie, sinon cochée d'office les jours où Léo est chez la nounou. */
+  function nnDef(x, d) { return x ? SL.estNounou(x) : SL.nounouJour(S, d); }
   function bibForm(id) {
     const b = id ? S.bottles.find(z => z.id === id) : null, L = laitsOrd(), m0 = b ? (b.marque || '') : laitDefaut();
     if (m0 && L.indexOf(m0) < 0) L.push(m0);
@@ -1082,7 +1104,7 @@
     sheet(head(b ? 'Modifier le biberon' : 'Noter un biberon') + '<input type="hidden" id="b_id" value="' + (id || '') + '"><input type="hidden" id="b_type" value="' + ty + '"><div class="f">Quel lait ?<div class="g2">' + [['maternel', 'Lait maternel'], ['infantile', 'Lait infantile']].map(([k, t]) => '<button class="chipb' + (k === ty ? ' on' : '') + '" data-a="btype" data-t="' + k + '">' + t + '</button>').join('') + '</div></div>' +
       '<input type="hidden" id="b_marque" value="' + esc(m0) + '">' + (L.length ? '<div class="f" id="b_marques"' + (ty === 'maternel' ? ' style="display:none"' : '') + '>Quelle marque ?<div class="row" style="flex-wrap:wrap;gap:8px">' + L.map(m => '<button class="chipb' + (m === m0 ? ' on' : '') + '" data-a="bmarque" data-m="' + esc(m) + '">' + esc(m) + '</button>').join('') + '</div></div>' : '') +
       fld('Quantité bue (ml)', 'b_ml', b ? b.ml : '', 'number', 'inputmode="numeric"') + '<div class="g4">' + [30, 60, 90, 120, 150, 180, 210, 240].map(v => '<button class="btn" data-a="bset" data-ml="' + v + '">' + v + '</button>').join('') + '</div><div class="g2">' + fld('Date', 'b_date', b ? b.d : today, 'date') + fld('Heure', 'b_t', b ? b.t : hm, 'time') + '</div>' +
-      '<div id="b_comp"></div>' + fld('Note (facultatif)', 'b_note', b && b.note ? b.note : '', 'text', 'maxlength="80" placeholder="ex. a tout bu, a régurgité"') +
+      '<div id="b_comp"></div>' + '<input type="hidden" id="b_nn" value="' + (nnDef(b, b ? b.d : today) ? '1' : '0') + '"><button class="chipb' + (nnDef(b, b ? b.d : today) ? ' on' : '') + '" data-a="nnTog" data-f="b_nn" style="width:100%;text-align:left;margin:6px 0">' + (nnDef(b, b ? b.d : today) ? '☑' : '☐') + ' Recopié du cahier de la nounou</button>' + fld('Note (facultatif)', 'b_note', b ? SL.noteSansNounou(b) : '', 'text', 'maxlength="80" placeholder="ex. a tout bu, a régurgité"') +
       '<button class="btn pri big" data-a="bibSave">Enregistrer</button>' + (b ? '<button class="btn ghost" data-a="bibDel" data-id="' + b.id + '">Supprimer</button>' : ''), 'bib');
     sel.bc = b && b.comp != null ? b.comp : null; bcDraw();
   }
@@ -1192,7 +1214,7 @@
       const p = sel.rp; if (!p) return; const autre = SLR.perso(val('rp_autre')); if (autre && !p.al.includes(autre)) p.al.push(autre);
       if (!p.al.length) return toast('Choisis au moins un aliment');
       if (!S.repas) S.repas = []; const id = val('rp_id'), q = num('rp_q');
-      const rec = { d: val('rp_d') || today, t: val('rp_t') || hm, al: p.al.slice(), q: q == null ? null : q, u: p.u, src: p.src, marque: p.src === 'pot' ? (val('rp_m').trim() || null) : null, acc: p.acc, react: p.react.slice(), note: val('rp_n').trim() || null };
+      const rec = { d: val('rp_d') || today, t: val('rp_t') || hm, al: p.al.slice(), q: q == null ? null : q, u: p.u, src: p.src, marque: p.src === 'pot' ? (val('rp_m').trim() || null) : null, acc: p.acc, react: p.react.slice(), note: val('rp_n').trim() || null, nn: val('rp_nn') === '1' ? 1 : 0 };
       const anc = id ? S.repas.find(z => z.id === id) : null; if (anc) Object.assign(anc, rec); else { rec.id = SL.uid(); rec.by = S.profil; S.repas.push(rec); }
       const pris = !anc && p.src === 'maison' && p.cube ? cgPrend(p.al) : [];
       const nv = SLR.nouveaux(S, anc || rec); closeSheet(); commit(); sel.rp = null;
@@ -1255,7 +1277,10 @@
     vacSave: () => { const nom = val('v_nom').trim(); if (!nom) return toast('Choisis le vaccin'); if (!S.vaccins) S.vaccins = []; const id = val('v_id'), rec = { d: val('v_d') || today, nom, lot: val('v_lot').trim() || null, par: val('v_par').trim() || null };
       const o = id ? S.vaccins.find(z => z.id === id) : null; if (o) Object.assign(o, rec); else S.vaccins.push(Object.assign({ id: SL.uid(), by: S.profil }, rec)); closeSheet(); commit('Vaccin noté'); },
     vacDel: d => { S.vaccins = (S.vaccins || []).filter(z => z.id !== d.id); closeSheet(); commit('Vaccin supprimé'); },
-    ordre: () => { S.set.ordreRecent = !S.set.ordreRecent; commit(S.set.ordreRecent ? 'Le plus récent en haut' : 'Le plus ancien en haut'); },
+    ordre: d => { const v = d.o === '1'; if (!!S.set.ordreRecent === v) return; S.set.ordreRecent = v; commit(v ? 'Le plus récent en haut' : 'Du matin au soir'); },
+    garde: d => { if (!S.garde) S.garde = []; const g = SL.gardeJour(S, d.d); if (g) g.ou = d.o; else S.garde.push({ id: SL.uid(), by: S.profil, d: d.d, ou: d.o }); commit(d.o === 'nounou' ? 'Noté : chez la nounou' : 'Noté : pas chez la nounou'); },
+    cycleDecale: () => { S.set.cycleNounou = SL.addDays(S.set.cycleNounou || today, 7); commit('Cycle décalé d\'une semaine'); },
+    nnTog: d => { const i = $('#' + d.f), on = i.value !== '1'; i.value = on ? '1' : '0'; const c = document.querySelector('#sheetIn [data-a=nnTog]'); c.classList.toggle('on', on); c.innerHTML = (on ? '☑' : '☐') + ' Recopié du cahier de la nounou'; },
     rgActive: () => { S.set.suiviRegles = true; commit('Suivi des règles activé'); },
     rgDesactive: () => { S.set.suiviRegles = false; commit('Suivi des règles désactivé'); },
     rgOui: d => { if (!S.regles) S.regles = []; S.regles.push({ id: SL.uid(), by: S.profil, d: SL.addDays(today, -Number(d.j || 0)), f: null }); S.seen.reglesQ = today; commit('Noté. Prends soin de toi.'); },
@@ -1283,7 +1308,7 @@
     bibQ: d => { const b = { id: SL.uid(), d: today, t: hm, type: d.type === 'maternel' ? 'maternel' : 'infantile', ml: Number(d.ml) }; if (b.type === 'infantile' && d.marque) b.marque = d.marque; const g = SL.compDe(S, b.d, b.t); S.bottles.push(b); sel.bib = { id: b.id, at: Date.now() }; commit(g ? 'Complément noté : ' + (g.ml + b.ml) + ' ml au total avec le biberon de ' + SL.fmtH(g.t) : 'Biberon noté : ' + b.ml + ' ml à ' + b.t); },
     add: () => setDial(!dialOpen),
     bibForm: d => bibForm(d.id), bset: d => { $('#b_ml').value = d.ml; },
-    bibSave: () => { const id = val('b_id'), ml = num('b_ml'); if (!ml || ml <= 0 || ml > 500) return toast('Indique la quantité bue, en ml.'); const type = val('b_type'), marque = type === 'maternel' ? '' : val('b_marque').trim(), note = val('b_note').trim(), rec = { d: val('b_date') || today, t: val('b_t') || hm, type, ml: r(ml) }; let o; if (id) { o = S.bottles.find(z => z.id === id); Object.assign(o, rec); } else { rec.id = SL.uid(); S.bottles.push(rec); o = rec; } if (marque) o.marque = marque; else delete o.marque; if (note) o.note = note; else delete o.note;
+    bibSave: () => { const id = val('b_id'), ml = num('b_ml'); if (!ml || ml <= 0 || ml > 500) return toast('Indique la quantité bue, en ml.'); const type = val('b_type'), marque = type === 'maternel' ? '' : val('b_marque').trim(), note = val('b_note').trim(), rec = { d: val('b_date') || today, t: val('b_t') || hm, type, ml: r(ml), nn: val('b_nn') === '1' ? 1 : 0 }; let o; if (id) { o = S.bottles.find(z => z.id === id); Object.assign(o, rec); } else { rec.id = SL.uid(); S.bottles.push(rec); o = rec; } if (marque) o.marque = marque; else delete o.marque; if (note) o.note = note; else delete o.note;
       { const auto = !!SL.compDe(S, o.d, o.t, o.id); if (sel.bc == null || (sel.bc === 1) === auto) delete o.comp; else o.comp = sel.bc; }
       const g = (o.comp === 1 || (o.comp == null && SL.compDe(S, o.d, o.t, o.id))) ? SL.prises(S, SL.addDays(o.d, -1), o.d).find(p => p.items.some(i => i.x === o)) : null; sel.bc = null; closeSheet(); commit(g && g.comp ? 'Complément noté : ' + g.ml + ' ml au total avec le biberon de ' + SL.fmtH(g.t) : 'Biberon noté'); },
     bmarque: d => { $('#b_marque').value = d.m; document.querySelectorAll('#b_marques .chipb').forEach(c => c.classList.toggle('on', c.dataset.m === d.m)); if ($('#b_type').value === 'maternel') A.btype({ t: 'infantile' }); },

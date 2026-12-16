@@ -24,12 +24,12 @@
   ];
 
   SL.defaults = today => ({
-    v: 1, start: today, etape: 1, pumps: [], feeds: [], water: [], growth: [], bottles: [], alcool: [], eveil: [], repas: [], congel: [], vaccins: [], examens: [], regles: [], daySplit: {},
+    v: 1, start: today, etape: 1, pumps: [], feeds: [], water: [], growth: [], bottles: [], alcool: [], eveil: [], repas: [], congel: [], vaccins: [], examens: [], regles: [], garde: [], daySplit: {},
     checks: {}, badges: {}, ideas: [], pieces: null, chrono: null, seen: {}, profil: 'maman', sync: { last: 0, h: {}, init: false, mh: null },
     set: {
       prenom: '', papa: '', laits: [], transition: null, bebe: 'Bébé', naissance: today, coucher: '20:30', lever: '07:00', rappelDodo: true, poids: 70, reduction: false, marge: 15, gourde: 750, verre: 250, gorgee: 20,
       creneaux: ['10:00', '13:30', '17:00', '21:00'], tiragesReq: 4, eauPct: 90, theme: 'soleil', lat: 48.95, lon: 3.13,
-      dureeCible: 20, premierAvant: '09:00', ha: { on: false, url: '', token: '' }
+      dureeCible: 20, premierAvant: '09:00', ha: { on: false, url: '', token: '' }, cycleNounou: '2026-12-14'
     }
   });
 
@@ -384,6 +384,26 @@
       repasN: R.length, repasJours: jR, repasG: R.length ? Math.round(somme(R, SL.REPAS_G)) : 0, repasGJour: jR ? Math.round(somme(R, SL.REPAS_G) / jR) : null, aliments: new Set([].concat(...R.map(r => r.al || []))).size,
       vaccins: V, examens: X, eveil: E.length };
   };
+  /* Nounou : une saisie recopiée du cahier de la nounou porte nn = 1 ; les anciennes saisies avec « nounou » dans la note comptent aussi. Un jour est « chez la nounou » si on l'a dit (garde) ou si une saisie du jour vient du cahier. */
+  SL.NOTE_NOUNOU = /^\s*\(?\s*nounou\s*\)?\s*$/i;
+  SL.estNounou = x => x.nn === 1 || (x.nn !== 0 && /nounou/i.test(x.note || ''));
+  SL.noteSansNounou = x => (x.note && !SL.NOTE_NOUNOU.test(x.note)) ? x.note : '';
+  SL.gardeJour = (S, d) => (S.garde || []).find(g => g.d === d) || null;
+  /* Planning prévu : Mathilde travaille en 3-2-2-3 (cycle de 14 jours), Gaétan est en repos tous les week-ends. Léo va chez la nounou les jours de semaine où Mathilde travaille.
+     Semaine A (celle du lundi de référence) : lundi, mardi, vendredi ; semaine B : mercredi, jeudi. Les congés ne sont pas connus : on corrige un jour avec Oui / Non. */
+  SL.nounouPrevu = (S, d) => { const ref = S.set && S.set.cycleNounou; if (!ref) return false; const j = SL.parse(d).getDay(); if (j === 0 || j === 6) return false;
+    const sem = Math.floor(SL.diffDays(ref, d) / 7), A = ((sem % 2) + 2) % 2 === 0; return A ? [1, 2, 5].includes(j) : [3, 4].includes(j); };
+  SL.nounouJour = (S, d) => { const g = SL.gardeJour(S, d); if (g) return g.ou === 'nounou'; return (S.bottles || []).concat(S.repas || []).some(x => x.d === d && SL.estNounou(x)) || SL.nounouPrevu(S, d); };
+  /* Toute l'alimentation d'une journée, dans l'ordre des heures : biberons, tétées, repas à la cuillère. */
+  SL.journee = (S, d) => {
+    const L = [];
+    for (const b of S.bottles || []) if (b.d === d) L.push({ k: 'b', t: b.t, x: b });
+    for (const f of S.feeds || []) if (f.d === d) L.push({ k: 'f', t: f.t, x: f });
+    for (const r of S.repas || []) if (r.d === d) L.push({ k: 'r', t: r.t || '', x: r });
+    L.sort((a, b) => a.t < b.t ? -1 : a.t > b.t ? 1 : 0);
+    const R = L.filter(z => z.k === 'r').map(z => z.x);
+    return { d, liste: L, repas: R, repasG: Math.round(R.reduce((a, r) => a + SL.REPAS_G(r), 0)), nounou: SL.nounouJour(S, d) };
+  };
   /* Règles : début noté (d), fin notée (f) ou 5 jours par défaut. Le cycle s'estime sur les débuts notés (28 jours tant qu'on n'en sait pas plus ; après une grossesse, les premiers cycles sont souvent irréguliers). */
   SL.REGLES_JOURS = 5;
   SL.reglesFin = p => p.f || SL.addDays(p.d, SL.REGLES_JOURS - 1);
@@ -558,8 +578,8 @@
   };
 
   /* ---------- Synchronisation entre téléphones (calculs purs, testables sans réseau) ---------- */
-  SL.KINDS = { p: 'pumps', f: 'feeds', w: 'water', g: 'growth', b: 'bottles', i: 'ideas', a: 'alcool', e: 'eveil', r: 'repas', c: 'congel', v: 'vaccins', x: 'examens', m: 'regles' };
-  SL.SHARED = ['prenom', 'papa', 'laits', 'transition', 'bebe', 'naissance', 'poids', 'reduction', 'marge', 'gourde', 'verre', 'gorgee', 'creneaux', 'tiragesReq', 'eauPct', 'dureeCible', 'premierAvant', 'coucher', 'lever', 'rappelDodo', 'rpCourses', 'suiviRegles'];
+  SL.KINDS = { p: 'pumps', f: 'feeds', w: 'water', g: 'growth', b: 'bottles', i: 'ideas', a: 'alcool', e: 'eveil', r: 'repas', c: 'congel', v: 'vaccins', x: 'examens', m: 'regles', k: 'garde' };
+  SL.SHARED = ['prenom', 'papa', 'laits', 'transition', 'bebe', 'naissance', 'poids', 'reduction', 'marge', 'gourde', 'verre', 'gorgee', 'creneaux', 'tiragesReq', 'eauPct', 'dureeCible', 'premierAvant', 'coucher', 'lever', 'rappelDodo', 'rpCourses', 'suiviRegles', 'cycleNounou'];
   SL.hash = o => { const s = typeof o === 'string' ? o : JSON.stringify(o, Object.keys(o).sort()); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
   const clean = r => { const o = JSON.parse(JSON.stringify(r)); delete o.id; return o; };
   /* Ce qui a changé sur ce téléphone depuis le dernier envoi. */
